@@ -49,8 +49,7 @@ def build_jeggy_embed(title: str, color: disnake.Color, thumbnail_url: str = Non
     """Создает эмбед в стиле JeggyBot с чистым футером без <t:...>"""
     embed = disnake.Embed(
         title=title,
-        color=color,
-        timestamp=disnake.utils.utcnow()
+        color=color
     )
     if thumbnail_url:
         embed.set_thumbnail(url=thumbnail_url)
