@@ -12,45 +12,55 @@ from config import (
 )
 from utils import send_log, send_welcome_card
 
-
 AUDIT_DELETE_FETCH_COOLDOWN = 2.5
 _audit_fetch_timestamps: Dict[Tuple[int, str], float] = {}
 
 
-def is_safe_to_restore_role(
-    role: disnake.Role, bot_top_role: disnake.Role | None
-) -> bool:
-    if role.is_default() or role.managed:
-        return False
-    if bot_top_role is not None and role >= bot_top_role:
-        return False
+# --- Хелперы для стиля JeggyBot ---
 
+def format_user(user: disnake.User | disnake.Member | None) -> str:
+    """Форматирует пользователя как @Упоминание ( Имя / ID )"""
+    if not user:
+        return "`Неизвестно`"
+    discriminator = getattr(user, 'discriminator', '0')
+    name = f"{user.name}#{discriminator}" if discriminator != '0' else user.name
+    return f"{user.mention} ( {name} / {user.id} )"
+
+
+def build_jeggy_embed(title: str, color: disnake.Color, thumbnail_url: str = None) -> disnake.Embed:
+    """Создает пустой эмбед с нужным заголовком и футером"""
+    embed = disnake.Embed(
+        title=title,
+        color=color,
+        timestamp=disnake.utils.utcnow()
+    )
+    if thumbnail_url:
+        embed.set_thumbnail(url=thumbnail_url)
+    
+    # Форматируем время как на скрине (например: "Вчера, в 21:53")
+    time_str = disnake.utils.format_dt(disnake.utils.utcnow(), style="f")
+    embed.set_footer(text=f"Обновлено • {time_str} • {UNIFIED_FOOTER}")
+    return embed
+
+# -----------------------------------
+
+def is_safe_to_restore_role(role: disnake.Role, bot_top_role: disnake.Role | None) -> bool:
+    if role.is_default() or role.managed or (bot_top_role is not None and role >= bot_top_role):
+        return False
     perms = role.permissions
     return not any((
-        perms.administrator,
-        perms.manage_guild,
-        perms.manage_roles,
-        perms.manage_channels,
-        perms.ban_members,
-        perms.kick_members,
-        perms.moderate_members,
-        perms.manage_messages,
-        perms.manage_webhooks,
-        perms.manage_threads,
-        perms.mention_everyone,
+        perms.administrator, perms.manage_guild, perms.manage_roles, perms.manage_channels,
+        perms.ban_members, perms.kick_members, perms.moderate_members, perms.manage_messages,
+        perms.manage_webhooks, perms.manage_threads, perms.mention_everyone,
     ))
 
 
 async def fetch_recent_audit_entry(
-    guild: disnake.Guild,
-    action: disnake.AuditLogAction,
-    target_id: Optional[int] = None,
-    max_age_seconds: float = 8.0,
-    min_interval_seconds: float = 0.0,
+    guild: disnake.Guild, action: disnake.AuditLogAction, target_id: Optional[int] = None,
+    max_age_seconds: float = 8.0, min_interval_seconds: float = 0.0,
 ) -> Optional[disnake.AuditLogEntry]:
     if not guild.me or not guild.me.guild_permissions.view_audit_log:
         return None
-
     now_mono = time.monotonic()
     if min_interval_seconds > 0:
         key = (guild.id, str(action))
@@ -60,7 +70,6 @@ async def fetch_recent_audit_entry(
         if len(_audit_fetch_timestamps) > 1000:
             _audit_fetch_timestamps.clear()
         _audit_fetch_timestamps[key] = now_mono
-
     try:
         now = disnake.utils.utcnow()
         async for entry in guild.audit_logs(limit=5, action=action):
@@ -105,7 +114,7 @@ class Audit(commands.Cog):
 
         try:
             dm_embed = disnake.Embed(
-                title="⛔ Вы были исключены с сервера",
+                title="Вы были исключены с сервера",
                 description=(
                     f"Вы нарушили правило канала **#{message.channel.name}** "
                     f"на сервере **{message.guild.name}**, в котором запрещено писать."
@@ -119,17 +128,17 @@ class Audit(commands.Cog):
 
         try:
             await member.kick(reason=f"Сообщение в канале тишины #{message.channel.name}")
-            log_embed = disnake.Embed(
-                title="🚨 Исключение (Канал тишины)",
-                description=(
-                    f"**Участник:** {member.mention} (`{member.id}`)\n"
-                    f"**Канал:** {message.channel.mention}"
-                ),
-                color=COMBAT_RED,
-                timestamp=disnake.utils.utcnow(),
+            
+            # Оформление лога в стиле Jeggy
+            embed = build_jeggy_embed("Исключение (Канал тишины)", COMBAT_RED)
+            info_text = (
+                f"**Участник:** {format_user(member)}\n"
+                f"**Канал:** {message.channel.mention} (`{message.channel.name}`)"
             )
-            log_embed.set_footer(text=UNIFIED_FOOTER)
-            await send_log(message.guild, log_embed)
+            embed.add_field(name="Информация", value=info_text, inline=False)
+            embed.add_field(name="Причина", value="Сообщение в канале тишины", inline=False)
+            
+            await send_log(message.guild, embed)
         except disnake.Forbidden:
             pass
 
@@ -138,51 +147,36 @@ class Audit(commands.Cog):
         if message.author.bot or not message.guild:
             return
 
-        deleter_text = ""
         entry = await fetch_recent_audit_entry(
-            message.guild,
-            disnake.AuditLogAction.message_delete,
-            target_id=message.author.id,
+            message.guild, disnake.AuditLogAction.message_delete, target_id=message.author.id,
             min_interval_seconds=AUDIT_DELETE_FETCH_COOLDOWN,
         )
-        if entry and entry.user and entry.user.id != message.author.id:
-            deleter_text = f"\n**Удалил модератор:** {entry.user.mention}"
-
-        embed = disnake.Embed(
-            title="🗑️ Сообщение удалено",
-            description=(
-                f"**Автор:** {message.author.mention} (`{message.author.id}`)\n"
-                f"**Канал:** {message.channel.mention}"
-                f"{deleter_text}"
-            ),
-            color=COMBAT_RED,
-            timestamp=disnake.utils.utcnow(),
-        )
-        content_text = (
-            message.content[:1024]
-            if message.content
-            else "*Сообщение было пустым или содержало только файлы*"
-        )
-        embed.add_field(name="Содержимое:", value=content_text, inline=False)
+        
+        embed = build_jeggy_embed("Сообщение удалено", COMBAT_RED)
+        info_text = f"**Автор:** {format_user(message.author)}\n**Канал:** {message.channel.mention}\n**ID сообщения:** `{message.id}`"
+        embed.add_field(name="Информация", value=info_text, inline=False)
+        
+        content_text = message.content[:1024] if message.content else "*Сообщение было пустым или содержало только файлы*"
+        embed.add_field(name="Содержимое", value=content_text, inline=False)
+        
         if message.attachments:
-            embed.add_field(name="Вложения:", value=f"{len(message.attachments)} шт.", inline=False)
-        embed.set_footer(text=UNIFIED_FOOTER)
+            embed.add_field(name="Вложения", value=f"`{len(message.attachments)}` шт.", inline=False)
+            
+        if entry and entry.user and entry.user.id != message.author.id:
+            embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
+
         await send_log(message.guild, embed)
 
     @commands.Cog.listener()
     async def on_bulk_message_delete(self, messages: List[disnake.Message]):
         if not messages or not messages[0].guild:
             return
-
         guild = messages[0].guild
         channel = messages[0].channel
-        embed = disnake.Embed(
-            title="🧹 Массовая очистка сообщений",
-            description=f"**Канал:** {channel.mention}\n**Удалено сообщений:** `{len(messages)}` шт.",
-            color=COMBAT_RED,
-            timestamp=disnake.utils.utcnow(),
-        )
-        embed.set_footer(text=UNIFIED_FOOTER)
+        
+        embed = build_jeggy_embed("Массовое удаление сообщений", COMBAT_RED)
+        info_text = f"**Канал:** {channel.mention} (`{channel.name}`)\n**Удалено:** `{len(messages)}` сообщений"
+        embed.add_field(name="Информация", value=info_text, inline=False)
         await send_log(guild, embed)
 
     @commands.Cog.listener()
@@ -190,21 +184,12 @@ class Audit(commands.Cog):
         if after.author.bot or not after.guild or before.content == after.content:
             return
 
-        old_content = before.content or "*[Не сохранено в кэше]*"
-        new_content = after.content or "*[Пустое сообщение]*"
-        embed = disnake.Embed(
-            title="✏️ Сообщение отредактировано",
-            description=(
-                f"**Автор:** {after.author.mention} (`{after.author.id}`)\n"
-                f"**Канал:** {after.channel.mention} "
-                f"([Перейти к сообщению]({after.jump_url}))"
-            ),
-            color=ACCENT_GOLD,
-            timestamp=disnake.utils.utcnow(),
-        )
-        embed.add_field(name="До:", value=old_content[:1000], inline=False)
-        embed.add_field(name="После:", value=new_content[:1000], inline=False)
-        embed.set_footer(text=UNIFIED_FOOTER)
+        embed = build_jeggy_embed("Сообщение изменено", ACCENT_GOLD)
+        info_text = f"**Автор:** {format_user(after.author)}\n**Канал:** {after.channel.mention}\n**ID сообщения:** `{after.id}`"
+        embed.add_field(name="Информация", value=info_text, inline=False)
+        embed.add_field(name="Было", value=before.content[:1000] if before.content else "*[Не сохранено в кэше]*", inline=False)
+        embed.add_field(name="Стало", value=after.content[:1000] if after.content else "*[Пустое сообщение]*", inline=False)
+        
         await send_log(after.guild, embed)
 
     @commands.Cog.listener()
@@ -216,17 +201,13 @@ class Audit(commands.Cog):
         if guild is None:
             return
 
-        embed = disnake.Embed(
-            title="🗑️ Сообщение удалено",
-            description=(
-                f"**Канал:** <#{payload.channel_id}>\n"
-                f"**ID сообщения:** `{payload.message_id}`\n"
-                "*Текст сообщения отсутствует в кэше.*"
-            ),
-            color=COMBAT_RED,
-            timestamp=disnake.utils.utcnow(),
+        embed = build_jeggy_embed("Сообщение удалено", COMBAT_RED)
+        info_text = (
+            f"**Канал:** <#{payload.channel_id}>\n"
+            f"**ID сообщения:** `{payload.message_id}`\n"
+            "*Текст сообщения отсутствует в кэше.*"
         )
-        embed.set_footer(text=UNIFIED_FOOTER)
+        embed.add_field(name="Информация", value=info_text, inline=False)
         await send_log(guild, embed)
 
     @commands.Cog.listener()
@@ -238,28 +219,23 @@ class Audit(commands.Cog):
         if not data.get("edited_timestamp") or "content" not in data:
             return
 
-        author = data.get("author") or {}
-        if author.get("bot"):
+        author_data = data.get("author") or {}
+        if author_data.get("bot"):
             return
 
         guild = self.bot.get_guild(payload.guild_id)
         if guild is None:
             return
 
-        embed = disnake.Embed(
-            title="✏️ Сообщение отредактировано",
-            description=(
-                f"**Автор:** <@{author.get('id', 0)}>\n"
-                f"**Канал:** <#{payload.channel_id}>\n"
-                f"**ID сообщения:** `{payload.message_id}`"
-            ),
-            color=ACCENT_GOLD,
-            timestamp=disnake.utils.utcnow(),
+        embed = build_jeggy_embed("Сообщение изменено", ACCENT_GOLD)
+        info_text = (
+            f"**Автор:** <@{author_data.get('id', 0)}>\n"
+            f"**Канал:** <#{payload.channel_id}>\n"
+            f"**ID сообщения:** `{payload.message_id}`"
         )
-        embed.add_field(
-            name="Новый текст:", value=(data.get("content") or "*Пусто*")[:1000], inline=False
-        )
-        embed.set_footer(text=UNIFIED_FOOTER)
+        embed.add_field(name="Информация", value=info_text, inline=False)
+        embed.add_field(name="Новый текст", value=(data.get("content") or "*Пусто*")[:1000], inline=False)
+        
         await send_log(guild, embed)
 
     @commands.Cog.listener()
@@ -318,25 +294,23 @@ class Audit(commands.Cog):
             if not verify_role or (profile and profile.get("isVerified")):
                 await send_welcome_card(member, cfg, extra_roles=restored_roles)
 
-        embed = disnake.Embed(
-            title="📥 Новый участник на сервере",
-            description=f"**Участник:** {member.mention} (`{member.name}`)\n**ID:** `{member.id}`",
-            color=COMBAT_RED if young else TACTICAL_GREEN,
-            timestamp=disnake.utils.utcnow(),
+        # Оформление лога
+        embed = build_jeggy_embed(
+            "Участник присоединился", 
+            COMBAT_RED if young else TACTICAL_GREEN,
+            thumbnail_url=member.display_avatar.url
         )
-        embed.set_thumbnail(url=member.display_avatar.url)
-        embed.add_field(
-            name="Возраст аккаунта",
-            value=f"{age_days} дн." + (" ⚠️ **новый аккаунт**" if young else ""),
-            inline=True,
-        )
+        
+        info_text = f"**Участник:** {format_user(member)}\n**Возраст аккаунта:** `{age_days} дн.`"
+        if young:
+            info_text += " ⚠️ **новый аккаунт**"
+        embed.add_field(name="Информация", value=info_text, inline=False)
+        
         if restored_roles:
-            embed.add_field(
-                name="♻️ Восстановлены роли из БД",
-                value=", ".join(role.mention for role in restored_roles)[:1024],
-                inline=False,
-            )
-        embed.set_footer(text=UNIFIED_FOOTER)
+            roles_text = ", ".join(role.mention for role in restored_roles)[:1024]
+            embed.add_field(name="Восстановленные роли", value=roles_text, inline=False)
+            
+        embed.add_field(name="Всего участников", value=f"`{member.guild.member_count}`", inline=True)
         await send_log(member.guild, embed)
 
         current_time = time.time()
@@ -356,46 +330,32 @@ class Audit(commands.Cog):
                 }
 
             self._last_raid_alert[member.guild.id] = now
-            alert = disnake.Embed(
-                title="🚨 ВОЗМОЖНЫЙ РЕЙД",
-                description=(
-                    f"За последние **{RAID_WINDOW_SECONDS} сек.** "
-                    f"на сервер зашло **{len(joins)}** участников.\n"
+            
+            alert = build_jeggy_embed("ВОЗМОЖНЫЙ РЕЙД", COMBAT_RED)
+            alert.add_field(
+                name="Информация",
+                value=(
+                    f"За последние `{RAID_WINDOW_SECONDS} сек.` "
+                    f"на сервер зашло `{len(joins)}` участников.\n"
                     "При необходимости ограничьте отправку сообщений командой `/модерация закрыть`."
                 ),
-                color=COMBAT_RED,
-                timestamp=disnake.utils.utcnow(),
+                inline=False
             )
-            alert.set_footer(text=UNIFIED_FOOTER)
             await send_log(member.guild, alert)
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: disnake.Member):
-        entry = await fetch_recent_audit_entry(
-            member.guild, disnake.AuditLogAction.kick, target_id=member.id
-        )
+        entry = await fetch_recent_audit_entry(member.guild, disnake.AuditLogAction.kick, target_id=member.id)
+        
         if entry and entry.user and entry.user.id != self.bot.user.id:
-            reason = entry.reason or "Причина не указана"
-            embed = disnake.Embed(
-                title="👢 Участник исключён",
-                description=(
-                    f"**Исключён:** {member.mention} (`{member.id}`)\n"
-                    f"**Модератор:** {entry.user.mention}\n"
-                    f"**Причина:** {reason}"
-                ),
-                color=COMBAT_RED,
-                timestamp=disnake.utils.utcnow(),
-            )
+            embed = build_jeggy_embed("Участник исключён", COMBAT_RED, thumbnail_url=member.display_avatar.url)
+            embed.add_field(name="Информация", value=f"**Участник:** {format_user(member)}", inline=False)
+            embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
+            embed.add_field(name="Причина", value=entry.reason or "Не указана", inline=False)
         else:
-            embed = disnake.Embed(
-                title="🚪 Участник покинул сервер",
-                description=f"**Участник:** {member.mention} (`{member.name}`)\n**ID:** `{member.id}`",
-                color=disnake.Color.dark_grey(),
-                timestamp=disnake.utils.utcnow(),
-            )
+            embed = build_jeggy_embed("Участник покинул сервер", disnake.Color.dark_grey(), thumbnail_url=member.display_avatar.url)
+            embed.add_field(name="Информация", value=f"**Участник:** {format_user(member)}", inline=False)
 
-        embed.set_thumbnail(url=member.display_avatar.url)
-        embed.set_footer(text=UNIFIED_FOOTER)
         await send_log(member.guild, embed)
 
     @commands.Cog.listener()
@@ -404,16 +364,14 @@ class Audit(commands.Cog):
         if entry and entry.user and entry.user.id == self.bot.user.id:
             return
 
-        moderator = f"\n**Модератор:** {entry.user.mention}" if entry and entry.user else ""
-        reason = f"\n**Причина:** {entry.reason}" if entry and entry.reason else ""
-        embed = disnake.Embed(
-            title="🔨 Участник заблокирован",
-            description=f"**Заблокирован:** {user.mention} (`{user.id}`){moderator}{reason}",
-            color=COMBAT_RED,
-            timestamp=disnake.utils.utcnow(),
-        )
-        embed.set_thumbnail(url=user.display_avatar.url)
-        embed.set_footer(text=UNIFIED_FOOTER)
+        embed = build_jeggy_embed("Участник заблокирован", COMBAT_RED, thumbnail_url=user.display_avatar.url)
+        embed.add_field(name="Информация", value=f"**Пользователь:** {format_user(user)}", inline=False)
+        
+        if entry and entry.user:
+            embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
+        if entry and entry.reason:
+            embed.add_field(name="Причина", value=entry.reason, inline=False)
+            
         await send_log(guild, embed)
 
     @commands.Cog.listener()
@@ -422,16 +380,14 @@ class Audit(commands.Cog):
         if entry and entry.user and entry.user.id == self.bot.user.id:
             return
 
-        moderator = f"\n**Модератор:** {entry.user.mention}" if entry and entry.user else ""
-        reason = f"\n**Причина:** {entry.reason}" if entry and entry.reason else ""
-        embed = disnake.Embed(
-            title="🔓 Пользователь разблокирован",
-            description=f"**Пользователь:** {user.mention} (`{user.id}`){moderator}{reason}",
-            color=TACTICAL_GREEN,
-            timestamp=disnake.utils.utcnow(),
-        )
-        embed.set_thumbnail(url=user.display_avatar.url)
-        embed.set_footer(text=UNIFIED_FOOTER)
+        embed = build_jeggy_embed("Участник разблокирован", TACTICAL_GREEN, thumbnail_url=user.display_avatar.url)
+        embed.add_field(name="Информация", value=f"**Пользователь:** {format_user(user)}", inline=False)
+        
+        if entry and entry.user:
+            embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
+        if entry and entry.reason:
+            embed.add_field(name="Причина", value=entry.reason, inline=False)
+            
         await send_log(guild, embed)
 
     @commands.Cog.listener()
@@ -440,90 +396,61 @@ class Audit(commands.Cog):
             return
 
         if before.nick != after.nick:
-            embed = disnake.Embed(
-                title="📝 Изменение никнейма",
-                description=f"**Участник:** {after.mention} (`{after.id}`)",
-                color=ACCENT_GOLD,
-                timestamp=disnake.utils.utcnow(),
+            embed = build_jeggy_embed("Никнейм изменён", ACCENT_GOLD, thumbnail_url=after.display_avatar.url)
+            embed.add_field(name="Информация", value=f"**Участник:** {format_user(after)}", inline=False)
+            embed.add_field(
+                name="Никнейм", 
+                value=f"`{before.nick or before.name}` ➔ `{after.nick or after.name}`", 
+                inline=False
             )
-            embed.set_thumbnail(url=after.display_avatar.url)
-            embed.add_field(name="Было:", value=f"`{before.nick or before.name}`", inline=True)
-            embed.add_field(name="Стало:", value=f"`{after.nick or after.name}`", inline=True)
-            embed.set_footer(text=UNIFIED_FOOTER)
             await send_log(after.guild, embed)
 
         if before.current_timeout != after.current_timeout:
-            entry = await fetch_recent_audit_entry(
-                after.guild, disnake.AuditLogAction.member_update, target_id=after.id
+            entry = await fetch_recent_audit_entry(after.guild, disnake.AuditLogAction.member_update, target_id=after.id)
+            moderator = format_user(entry.user) if entry and entry.user else "`Неизвестно`"
+            
+            if after.current_timeout and after.current_timeout > disnake.utils.utcnow():
+                embed = build_jeggy_embed("Выдан таймаут", ACCENT_GOLD)
+                embed.add_field(name="Информация", value=f"**Участник:** {format_user(after)}", inline=False)
+                embed.add_field(name="Модератор", value=moderator, inline=False)
+                embed.add_field(name="До", value=disnake.utils.format_dt(after.current_timeout, style="f"), inline=False)
+                await send_log(after.guild, embed)
+            elif before.current_timeout and after.current_timeout is None:
+                embed = build_jeggy_embed("Таймаут снят", TACTICAL_GREEN)
+                embed.add_field(name="Информация", value=f"**Участник:** {format_user(after)}", inline=False)
+                embed.add_field(name="Модератор", value=moderator, inline=False)
+                await send_log(after.guild, embed)
+
+        if before.roles != after.roles:
+            added_roles = [r for r in after.roles if r not in before.roles and not r.is_default()]
+            removed_roles = [r for r in before.roles if r not in after.roles and not r.is_default()]
+            if not added_roles and not removed_roles:
+                return
+
+            restore_time = self._restoring_members.get((after.guild.id, after.id))
+            if restore_time and time.time() - restore_time < 4.0:
+                return
+
+            await api.update_user_roles_batch(
+                str(after.guild.id),
+                str(after.id),
+                [str(role.id) for role in added_roles],
+                [str(role.id) for role in removed_roles],
             )
-            if not (entry and entry.user and entry.user.id == self.bot.user.id):
-                moderator = entry.user.mention if entry and entry.user else "Неизвестно"
-                if after.current_timeout and after.current_timeout > disnake.utils.utcnow():
-                    until = disnake.utils.format_dt(after.current_timeout, style="f")
-                    embed = disnake.Embed(
-                        title="🔇 Применён таймаут",
-                        description=(
-                            f"**Участник:** {after.mention} (`{after.id}`)\n"
-                            f"**Модератор:** {moderator}\n**До:** {until}"
-                        ),
-                        color=ACCENT_GOLD,
-                        timestamp=disnake.utils.utcnow(),
-                    )
-                    embed.set_footer(text=UNIFIED_FOOTER)
-                    await send_log(after.guild, embed)
-                elif before.current_timeout and after.current_timeout is None:
-                    embed = disnake.Embed(
-                        title="🔊 Таймаут снят",
-                        description=(
-                            f"**Участник:** {after.mention} (`{after.id}`)\n"
-                            f"**Модератор:** {moderator}"
-                        ),
-                        color=TACTICAL_GREEN,
-                        timestamp=disnake.utils.utcnow(),
-                    )
-                    embed.set_footer(text=UNIFIED_FOOTER)
-                    await send_log(after.guild, embed)
+            
+            embed = build_jeggy_embed("Роли обновлены", BRAND_COLOR, thumbnail_url=after.display_avatar.url)
+            embed.add_field(name="Информация", value=f"**Участник:** {format_user(after)}", inline=False)
+            
+            if added_roles:
+                embed.add_field(name="Выданы", value=", ".join(r.mention for r in added_roles)[:1024], inline=False)
+            if removed_roles:
+                embed.add_field(name="Сняты", value=", ".join(r.mention for r in removed_roles)[:1024], inline=False)
+                
+            entry = await fetch_recent_audit_entry(after.guild, disnake.AuditLogAction.member_role_update, target_id=after.id)
+            if entry and entry.user and entry.user.id != self.bot.user.id:
+                embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
 
-        if before.roles == after.roles:
-            return
-
-        added_roles = [role for role in after.roles if role not in before.roles and not role.is_default()]
-        removed_roles = [role for role in before.roles if role not in after.roles and not role.is_default()]
-        if not added_roles and not removed_roles:
-            return
-
-        restore_time = self._restoring_members.get((after.guild.id, after.id))
-        if restore_time and time.time() - restore_time < 4.0:
-            return
-
-        await api.update_user_roles_batch(
-            str(after.guild.id),
-            str(after.id),
-            [str(role.id) for role in added_roles],
-            [str(role.id) for role in removed_roles],
-        )
-
-        embed = disnake.Embed(
-            title="🎭 Изменение ролей участника",
-            description=f"**Участник:** {after.mention} (`{after.id}`)",
-            color=BRAND_COLOR,
-            timestamp=disnake.utils.utcnow(),
-        )
-        embed.set_thumbnail(url=after.display_avatar.url)
-        if added_roles:
-            embed.add_field(
-                name="🟢 Выданы:",
-                value=", ".join(role.mention for role in added_roles)[:1024],
-                inline=False,
-            )
-        if removed_roles:
-            embed.add_field(
-                name="🔴 Сняты:",
-                value=", ".join(role.mention for role in removed_roles)[:1024],
-                inline=False,
-            )
-        embed.set_footer(text=UNIFIED_FOOTER)
-        await send_log(after.guild, embed)
+            await send_log(after.guild, embed)
 
     @commands.Cog.listener()
     async def on_voice_state_update(
@@ -538,44 +465,35 @@ class Audit(commands.Cog):
         if after.channel and str(after.channel.id) == generator_id:
             return
 
-        member_text = f"**Участник:** {member.mention} (`{member.id}`)"
         if before.channel is None and after.channel is not None:
-            title = "🔊 Подключение к голосовому каналу"
-            description = f"{member_text}\n**Канал:** {after.channel.mention}"
+            title = "Подключение к голосу"
+            info_text = f"**Участник:** {format_user(member)}\n**Канал:** {after.channel.mention} (`{after.channel.name}`)"
             color = TACTICAL_GREEN
         elif before.channel is not None and after.channel is None:
-            title = "🔇 Отключение от голосового канала"
-            description = f"{member_text}\n**Канал:** {before.channel.mention}"
+            title = "Отключение от голоса"
+            info_text = f"**Участник:** {format_user(member)}\n**Канал:** {before.channel.mention} (`{before.channel.name}`)"
             color = disnake.Color.dark_grey()
         elif before.channel is not None and after.channel is not None:
             if str(before.channel.id) == generator_id:
-                title = "🔊 Создана приватная комната"
-                description = (
-                    f"**Владелец:** {member.mention} (`{member.id}`)\n"
-                    f"**Канал:** {after.channel.mention}"
-                )
+                title = "Создана приватная комната"
+                info_text = f"**Владелец:** {format_user(member)}\n**Канал:** {after.channel.mention} (`{after.channel.name}`)"
                 color = TACTICAL_GREEN
             else:
-                title = "🔀 Смена голосового канала"
-                description = f"{member_text}\n**Из:** {before.channel.mention} ➔ **В:** {after.channel.mention}"
+                title = "Смена голосового канала"
+                info_text = f"**Участник:** {format_user(member)}\n**Из:** {before.channel.mention} ➔ **В:** {after.channel.mention}"
                 color = ACCENT_GOLD
         else:
             return
 
-        embed = disnake.Embed(
-            title=title,
-            description=description,
-            color=color,
-            timestamp=disnake.utils.utcnow(),
-        )
-        embed.set_footer(text=UNIFIED_FOOTER)
+        embed = build_jeggy_embed(title, color)
+        embed.add_field(name="Информация", value=info_text, inline=False)
+        
         await send_log(member.guild, embed)
 
     async def _is_stats_channel(self, guild_id: int, channel_id: int) -> bool:
         stats_cog = self.bot.get_cog("Stats")
         if stats_cog and channel_id in getattr(stats_cog, "ignored_audit_ids", set()):
             return True
-
         cfg = await api.get_guild_config(str(guild_id)) or {}
         stats = cfg.get("stats") or {}
         fields = (
@@ -588,127 +506,109 @@ class Audit(commands.Cog):
     async def on_guild_channel_create(self, channel: disnake.abc.GuildChannel):
         if await self._is_stats_channel(channel.guild.id, channel.id):
             return
-
         voice_cog = self.bot.get_cog("VoiceHub")
         if voice_cog and channel.id in getattr(voice_cog, "temp_channels", {}):
             return
 
-        entry = await fetch_recent_audit_entry(
-            channel.guild, disnake.AuditLogAction.channel_create, target_id=channel.id
-        )
-        creator = f"\n**Создал:** {entry.user.mention}" if entry and entry.user else ""
-
-        if isinstance(channel, disnake.TextChannel):
-            channel_type = "💬 Текстовый"
-        elif isinstance(channel, disnake.VoiceChannel):
-            channel_type = "🔊 Голосовой"
-        else:
-            channel_type = "📁 Категория"
-
-        embed = disnake.Embed(
-            title="📁 Создан новый канал",
-            description=(
-                f"**Канал:** {channel.mention} (`#{channel.name}`)\n"
-                f"**Тип:** {channel_type}{creator}"
-            ),
-            color=TACTICAL_GREEN,
-            timestamp=disnake.utils.utcnow(),
-        )
+        entry = await fetch_recent_audit_entry(channel.guild, disnake.AuditLogAction.channel_create, target_id=channel.id)
+        embed = build_jeggy_embed("Канал создан", TACTICAL_GREEN)
+        
+        channel_type = "💬 Текстовый" if isinstance(channel, disnake.TextChannel) else "🔈 Голосовой" if isinstance(channel, disnake.VoiceChannel) else "📁 Категория"
+        
+        info_text = f"**Название:** `{channel.name}`\n**ID:** `{channel.id}`"
         if channel.category:
-            embed.add_field(name="Категория:", value=f"`{channel.category.name}`", inline=True)
-        embed.set_footer(text=UNIFIED_FOOTER)
+            info_text += f"\n**Категория:** `{channel.category.name}`"
+            
+        embed.add_field(name="Информация", value=info_text, inline=False)
+        embed.add_field(name="Тип", value=channel_type, inline=False)
+        
+        if entry and entry.user:
+            embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
+
         await send_log(channel.guild, embed)
 
     @commands.Cog.listener()
     async def on_guild_channel_delete(self, channel: disnake.abc.GuildChannel):
         if await self._is_stats_channel(channel.guild.id, channel.id):
             return
-
         voice_cog = self.bot.get_cog("VoiceHub")
         deleted_temp_ids = getattr(voice_cog, "deleted_temp_ids", set())
         if channel.id in deleted_temp_ids:
             deleted_temp_ids.discard(channel.id)
             return
 
-        entry = await fetch_recent_audit_entry(
-            channel.guild, disnake.AuditLogAction.channel_delete, target_id=channel.id
+        entry = await fetch_recent_audit_entry(channel.guild, disnake.AuditLogAction.channel_delete, target_id=channel.id)
+        embed = build_jeggy_embed("Канал удалён", COMBAT_RED)
+        
+        channel_type = "💬 Текстовый" if isinstance(channel, disnake.TextChannel) else "🔈 Голосовой" if isinstance(channel, disnake.VoiceChannel) else "📁 Категория"
+        
+        embed.add_field(
+            name="Информация", 
+            value=f"**Название:** `{channel.name}`\n**ID:** `{channel.id}`", 
+            inline=False
         )
-        deleter = f"\n**Удалил:** {entry.user.mention}" if entry and entry.user else ""
+        embed.add_field(name="Тип", value=channel_type, inline=False)
+        
+        if entry and entry.user:
+            embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
 
-        if isinstance(channel, disnake.TextChannel):
-            channel_type = "💬 Текстовый"
-        elif isinstance(channel, disnake.VoiceChannel):
-            channel_type = "🔊 Голосовой"
-        else:
-            channel_type = "📁 Категория"
-
-        embed = disnake.Embed(
-            title="🗑️ Канал удалён",
-            description=f"**Название:** `#{channel.name}`\n**Тип:** {channel_type}{deleter}",
-            color=COMBAT_RED,
-            timestamp=disnake.utils.utcnow(),
-        )
-        embed.set_footer(text=UNIFIED_FOOTER)
         await send_log(channel.guild, embed)
 
     @commands.Cog.listener()
-    async def on_guild_channel_update(
-        self, before: disnake.abc.GuildChannel, after: disnake.abc.GuildChannel
-    ):
+    async def on_guild_channel_update(self, before: disnake.abc.GuildChannel, after: disnake.abc.GuildChannel):
         if await self._is_stats_channel(after.guild.id, after.id):
             return
 
         changes = []
         if before.name != after.name:
-            changes.append(f"• **Переименование:** `#{before.name}` ➔ `#{after.name}`")
+            changes.append(f"**Название канала:** `{before.name}` ➔ `{after.name}`")
         if isinstance(before, disnake.TextChannel) and isinstance(after, disnake.TextChannel):
             if before.topic != after.topic:
-                old_topic = before.topic or "*Отсутствует*"
-                new_topic = after.topic or "*Отсутствует*"
-                changes.append(f"• **Тема канала:** `{old_topic}` ➔ `{new_topic}`")
+                changes.append(f"**Тема:** `{before.topic or 'Отсутствует'}` ➔ `{after.topic or 'Отсутствует'}`")
 
         if not changes:
             return
 
-        embed = disnake.Embed(
-            title="⚙️ Параметры канала изменены",
-            description=f"**Канал:** {after.mention}\n\n" + "\n".join(changes),
-            color=ACCENT_GOLD,
-            timestamp=disnake.utils.utcnow(),
-        )
-        embed.set_footer(text=UNIFIED_FOOTER)
+        # Точная копия стиля со скриншота
+        embed = build_jeggy_embed("Канал обновлён", BRAND_COLOR)
+        
+        info_text = "\n".join(changes) + f"\n**ID:** `{after.id}`"
+        embed.add_field(name="Информация", value=info_text, inline=False)
+        
+        channel_type = "💬 Текстовый" if isinstance(after, disnake.TextChannel) else "🔈 Голосовой" if isinstance(after, disnake.VoiceChannel) else "📁 Категория"
+        embed.add_field(name="Тип", value=channel_type, inline=False)
+        
+        entry = await fetch_recent_audit_entry(after.guild, disnake.AuditLogAction.channel_update, target_id=after.id)
+        if entry and entry.user:
+            embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
+
         await send_log(after.guild, embed)
 
     @commands.Cog.listener()
     async def on_guild_role_create(self, role: disnake.Role):
-        entry = await fetch_recent_audit_entry(
-            role.guild, disnake.AuditLogAction.role_create, target_id=role.id
-        )
-        creator = f"\n**Создал:** {entry.user.mention}" if entry and entry.user else ""
-
-        embed = disnake.Embed(
-            title="✨ Создана новая роль",
-            description=f"**Роль:** {role.mention} (`{role.name}`)\n**Цвет:** `{role.color}`{creator}",
-            color=TACTICAL_GREEN,
-            timestamp=disnake.utils.utcnow(),
-        )
-        embed.set_footer(text=UNIFIED_FOOTER)
+        entry = await fetch_recent_audit_entry(role.guild, disnake.AuditLogAction.role_create, target_id=role.id)
+        embed = build_jeggy_embed("Роль создана", TACTICAL_GREEN)
+        
+        info_text = f"**Роль:** {role.mention}\n**Название:** `{role.name}`\n**ID:** `{role.id}`"
+        embed.add_field(name="Информация", value=info_text, inline=False)
+        embed.add_field(name="Цвет", value=f"`{role.color}`", inline=True)
+        
+        if entry and entry.user:
+            embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
+            
         await send_log(role.guild, embed)
 
     @commands.Cog.listener()
     async def on_guild_role_delete(self, role: disnake.Role):
-        entry = await fetch_recent_audit_entry(
-            role.guild, disnake.AuditLogAction.role_delete, target_id=role.id
-        )
-        deleter = f"\n**Удалил:** {entry.user.mention}" if entry and entry.user else ""
-
-        embed = disnake.Embed(
-            title="🔥 Роль сервера удалена",
-            description=f"**Бывшее название:** `{role.name}`\n**ID роли:** `{role.id}`{deleter}",
-            color=COMBAT_RED,
-            timestamp=disnake.utils.utcnow(),
-        )
-        embed.set_footer(text=UNIFIED_FOOTER)
+        entry = await fetch_recent_audit_entry(role.guild, disnake.AuditLogAction.role_delete, target_id=role.id)
+        embed = build_jeggy_embed("Роль удалена", COMBAT_RED)
+        
+        info_text = f"**Бывшее название:** `{role.name}`\n**ID:** `{role.id}`"
+        embed.add_field(name="Информация", value=info_text, inline=False)
+        
+        if entry and entry.user:
+            embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
+            
         await send_log(role.guild, embed)
 
 
