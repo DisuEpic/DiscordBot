@@ -11,7 +11,7 @@ from config import (
     RAID_WINDOW_SECONDS, RAID_JOIN_THRESHOLD, RAID_ALERT_COOLDOWN, YOUNG_ACCOUNT_DAYS,
 )
 # Импортируем наши новые хелперы из utils
-from utils import send_log, send_welcome_card, build_jeggy_embed, format_user
+from utils import send_log, send_welcome_card, build_log_embed, format_user
 
 AUDIT_DELETE_FETCH_COOLDOWN = 2.5
 _audit_fetch_timestamps: Dict[Tuple[int, str], float] = {}
@@ -103,7 +103,10 @@ class Audit(commands.Cog):
             await member.kick(reason=f"Сообщение в канале тишины #{message.channel.name}")
             
             # Оформление лога в стиле Jeggy
-            embed = build_jeggy_embed("Исключение (Канал тишины)", COMBAT_RED)
+            embed = build_log_embed(
+                message.guild, "Исключение (Канал тишины)", COMBAT_RED, 
+                subject_name=member.name, subject_icon_url=member.display_avatar.url
+            )
             info_text = (
                 f"**Участник:** {format_user(member)}\n"
                 f"**Канал:** {message.channel.mention} (`{message.channel.name}`)"
@@ -125,7 +128,10 @@ class Audit(commands.Cog):
             min_interval_seconds=AUDIT_DELETE_FETCH_COOLDOWN,
         )
         
-        embed = build_jeggy_embed("Сообщение удалено", COMBAT_RED)
+        embed = build_log_embed(
+            message.guild, "Сообщение удалено", COMBAT_RED,
+            subject_name=message.author.name, subject_icon_url=message.author.display_avatar.url
+        )
         info_text = f"**Автор:** {format_user(message.author)}\n**Канал:** {message.channel.mention}\n**ID сообщения:** `{message.id}`"
         embed.add_field(name="Информация", value=info_text, inline=False)
         
@@ -147,7 +153,7 @@ class Audit(commands.Cog):
         guild = messages[0].guild
         channel = messages[0].channel
         
-        embed = build_jeggy_embed("Массовое удаление сообщений", COMBAT_RED)
+        embed = build_log_embed(guild, "Массовое удаление сообщений", COMBAT_RED)
         info_text = f"**Канал:** {channel.mention} (`{channel.name}`)\n**Удалено:** `{len(messages)}` сообщений"
         embed.add_field(name="Информация", value=info_text, inline=False)
         await send_log(guild, embed)
@@ -157,7 +163,10 @@ class Audit(commands.Cog):
         if after.author.bot or not after.guild or before.content == after.content:
             return
 
-        embed = build_jeggy_embed("Сообщение изменено", ACCENT_GOLD)
+        embed = build_log_embed(
+            after.guild, "Сообщение изменено", ACCENT_GOLD,
+            subject_name=after.author.name, subject_icon_url=after.author.display_avatar.url
+        )
         info_text = f"**Автор:** {format_user(after.author)}\n**Канал:** {after.channel.mention}\n**ID сообщения:** `{after.id}`"
         embed.add_field(name="Информация", value=info_text, inline=False)
         embed.add_field(name="Было", value=before.content[:1000] if before.content else "*[Не сохранено в кэше]*", inline=False)
@@ -174,7 +183,7 @@ class Audit(commands.Cog):
         if guild is None:
             return
 
-        embed = build_jeggy_embed("Сообщение удалено", COMBAT_RED)
+        embed = build_log_embed(guild, "Сообщение удалено", COMBAT_RED)
         info_text = (
             f"**Канал:** <#{payload.channel_id}>\n"
             f"**ID сообщения:** `{payload.message_id}`\n"
@@ -200,7 +209,7 @@ class Audit(commands.Cog):
         if guild is None:
             return
 
-        embed = build_jeggy_embed("Сообщение изменено", ACCENT_GOLD)
+        embed = build_log_embed(guild, "Сообщение изменено", ACCENT_GOLD)
         info_text = (
             f"**Автор:** <@{author_data.get('id', 0)}>\n"
             f"**Канал:** <#{payload.channel_id}>\n"
@@ -268,10 +277,10 @@ class Audit(commands.Cog):
                 await send_welcome_card(member, cfg, extra_roles=restored_roles)
 
         # Оформление лога
-        embed = build_jeggy_embed(
-            "Участник присоединился", 
+        embed = build_log_embed(
+            member.guild, "Участник присоединился", 
             COMBAT_RED if young else TACTICAL_GREEN,
-            thumbnail_url=member.display_avatar.url
+            subject_name=member.name, subject_icon_url=member.display_avatar.url
         )
         
         info_text = f"**Участник:** {format_user(member)}\n**Возраст аккаунта:** `{age_days} дн.`"
@@ -304,7 +313,7 @@ class Audit(commands.Cog):
 
             self._last_raid_alert[member.guild.id] = now
             
-            alert = build_jeggy_embed("ВОЗМОЖНЫЙ РЕЙД", COMBAT_RED)
+            alert = build_log_embed(member.guild, "ВОЗМОЖНЫЙ РЕЙД", COMBAT_RED)
             alert.add_field(
                 name="Информация",
                 value=(
@@ -321,12 +330,18 @@ class Audit(commands.Cog):
         entry = await fetch_recent_audit_entry(member.guild, disnake.AuditLogAction.kick, target_id=member.id)
         
         if entry and entry.user and entry.user.id != self.bot.user.id:
-            embed = build_jeggy_embed("Участник исключён", COMBAT_RED, thumbnail_url=member.display_avatar.url)
+            embed = build_log_embed(
+                member.guild, "Участник исключён", COMBAT_RED,
+                subject_name=member.name, subject_icon_url=member.display_avatar.url
+            )
             embed.add_field(name="Информация", value=f"**Участник:** {format_user(member)}", inline=False)
             embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
             embed.add_field(name="Причина", value=entry.reason or "Не указана", inline=False)
         else:
-            embed = build_jeggy_embed("Участник покинул сервер", disnake.Color.dark_grey(), thumbnail_url=member.display_avatar.url)
+            embed = build_log_embed(
+                member.guild, "Участник покинул сервер", disnake.Color.dark_grey(),
+                subject_name=member.name, subject_icon_url=member.display_avatar.url
+            )
             embed.add_field(name="Информация", value=f"**Участник:** {format_user(member)}", inline=False)
 
         await send_log(member.guild, embed)
@@ -337,7 +352,10 @@ class Audit(commands.Cog):
         if entry and entry.user and entry.user.id == self.bot.user.id:
             return
 
-        embed = build_jeggy_embed("Участник заблокирован", COMBAT_RED, thumbnail_url=user.display_avatar.url)
+        embed = build_log_embed(
+            guild, "Участник заблокирован", COMBAT_RED,
+            subject_name=user.name, subject_icon_url=user.display_avatar.url
+        )
         embed.add_field(name="Информация", value=f"**Пользователь:** {format_user(user)}", inline=False)
         
         if entry and entry.user:
@@ -353,7 +371,10 @@ class Audit(commands.Cog):
         if entry and entry.user and entry.user.id == self.bot.user.id:
             return
 
-        embed = build_jeggy_embed("Участник разблокирован", TACTICAL_GREEN, thumbnail_url=user.display_avatar.url)
+        embed = build_log_embed(
+            guild, "Участник разблокирован", TACTICAL_GREEN,
+            subject_name=user.name, subject_icon_url=user.display_avatar.url
+        )
         embed.add_field(name="Информация", value=f"**Пользователь:** {format_user(user)}", inline=False)
         
         if entry and entry.user:
@@ -369,7 +390,10 @@ class Audit(commands.Cog):
             return
 
         if before.nick != after.nick:
-            embed = build_jeggy_embed("Никнейм изменён", ACCENT_GOLD, thumbnail_url=after.display_avatar.url)
+            embed = build_log_embed(
+                after.guild, "Никнейм изменён", ACCENT_GOLD,
+                subject_name=after.name, subject_icon_url=after.display_avatar.url
+            )
             embed.add_field(name="Информация", value=f"**Участник:** {format_user(after)}", inline=False)
             embed.add_field(
                 name="Никнейм", 
@@ -383,13 +407,19 @@ class Audit(commands.Cog):
             moderator = format_user(entry.user) if entry and entry.user else "`Неизвестно`"
             
             if after.current_timeout and after.current_timeout > disnake.utils.utcnow():
-                embed = build_jeggy_embed("Выдан таймаут", ACCENT_GOLD)
+                embed = build_log_embed(
+                    after.guild, "Выдан таймаут", ACCENT_GOLD,
+                    subject_name=after.name, subject_icon_url=after.display_avatar.url
+                )
                 embed.add_field(name="Информация", value=f"**Участник:** {format_user(after)}", inline=False)
                 embed.add_field(name="Модератор", value=moderator, inline=False)
                 embed.add_field(name="До", value=disnake.utils.format_dt(after.current_timeout, style="f"), inline=False)
                 await send_log(after.guild, embed)
             elif before.current_timeout and after.current_timeout is None:
-                embed = build_jeggy_embed("Таймаут снят", TACTICAL_GREEN)
+                embed = build_log_embed(
+                    after.guild, "Таймаут снят", TACTICAL_GREEN,
+                    subject_name=after.name, subject_icon_url=after.display_avatar.url
+                )
                 embed.add_field(name="Информация", value=f"**Участник:** {format_user(after)}", inline=False)
                 embed.add_field(name="Модератор", value=moderator, inline=False)
                 await send_log(after.guild, embed)
@@ -411,7 +441,10 @@ class Audit(commands.Cog):
                 [str(role.id) for role in removed_roles],
             )
             
-            embed = build_jeggy_embed("Роли обновлены", BRAND_COLOR, thumbnail_url=after.display_avatar.url)
+            embed = build_log_embed(
+                after.guild, "Роли обновлены", BRAND_COLOR,
+                subject_name=after.name, subject_icon_url=after.display_avatar.url
+            )
             embed.add_field(name="Информация", value=f"**Участник:** {format_user(after)}", inline=False)
             
             if added_roles:
@@ -458,7 +491,10 @@ class Audit(commands.Cog):
         else:
             return
 
-        embed = build_jeggy_embed(title, color)
+        embed = build_log_embed(
+            member.guild, title, color,
+            subject_name=member.name, subject_icon_url=member.display_avatar.url
+        )
         embed.add_field(name="Информация", value=info_text, inline=False)
         
         await send_log(member.guild, embed)
@@ -484,7 +520,7 @@ class Audit(commands.Cog):
             return
 
         entry = await fetch_recent_audit_entry(channel.guild, disnake.AuditLogAction.channel_create, target_id=channel.id)
-        embed = build_jeggy_embed("Канал создан", TACTICAL_GREEN)
+        embed = build_log_embed(channel.guild, "Канал создан", TACTICAL_GREEN)
         
         channel_type = "💬 Текстовый" if isinstance(channel, disnake.TextChannel) else "🔈 Голосовой" if isinstance(channel, disnake.VoiceChannel) else "📁 Категория"
         
@@ -511,7 +547,7 @@ class Audit(commands.Cog):
             return
 
         entry = await fetch_recent_audit_entry(channel.guild, disnake.AuditLogAction.channel_delete, target_id=channel.id)
-        embed = build_jeggy_embed("Канал удалён", COMBAT_RED)
+        embed = build_log_embed(channel.guild, "Канал удалён", COMBAT_RED)
         
         channel_type = "💬 Текстовый" if isinstance(channel, disnake.TextChannel) else "🔈 Голосовой" if isinstance(channel, disnake.VoiceChannel) else "📁 Категория"
         
@@ -543,7 +579,7 @@ class Audit(commands.Cog):
             return
 
         # Точная копия стиля со скриншота
-        embed = build_jeggy_embed("Канал обновлён", BRAND_COLOR)
+        embed = build_log_embed(after.guild, "Канал обновлён", BRAND_COLOR)
         
         info_text = "\n".join(changes) + f"\n**ID:** `{after.id}`"
         embed.add_field(name="Информация", value=info_text, inline=False)
@@ -560,7 +596,7 @@ class Audit(commands.Cog):
     @commands.Cog.listener()
     async def on_guild_role_create(self, role: disnake.Role):
         entry = await fetch_recent_audit_entry(role.guild, disnake.AuditLogAction.role_create, target_id=role.id)
-        embed = build_jeggy_embed("Роль создана", TACTICAL_GREEN)
+        embed = build_log_embed(role.guild, "Роль создана", TACTICAL_GREEN)
         
         info_text = f"**Роль:** {role.mention}\n**Название:** `{role.name}`\n**ID:** `{role.id}`"
         embed.add_field(name="Информация", value=info_text, inline=False)
@@ -574,7 +610,7 @@ class Audit(commands.Cog):
     @commands.Cog.listener()
     async def on_guild_role_delete(self, role: disnake.Role):
         entry = await fetch_recent_audit_entry(role.guild, disnake.AuditLogAction.role_delete, target_id=role.id)
-        embed = build_jeggy_embed("Роль удалена", COMBAT_RED)
+        embed = build_log_embed(role.guild, "Роль удалена", COMBAT_RED)
         
         info_text = f"**Бывшее название:** `{role.name}`\n**ID:** `{role.id}`"
         embed.add_field(name="Информация", value=info_text, inline=False)

@@ -22,20 +22,27 @@ _log_buffers: Dict[int, deque] = {}
 _log_flush_tasks: Dict[int, asyncio.Task] = {}
 _webhook_cache: Dict[int, Tuple[float, Optional[disnake.Webhook]]] = {}
 
-# --- Новые хелперы для стиля JeggyBot ---
+MSK_TZ = datetime.timezone(datetime.timedelta(hours=3))
 
 def format_ru_time(dt: datetime.datetime) -> str:
-    """Форматирует время в красивую строку на русском без тегов Discord"""
-    now = datetime.datetime.now(datetime.timezone.utc)
-    delta_days = (now.date() - dt.date()).days
-    time_str = dt.strftime("%H:%M")
+    """Форматирует время в МСК в красивую строку на русском"""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+        
+    # Переводим в московское время
+    dt_msk = dt.astimezone(MSK_TZ)
+    now_msk = datetime.datetime.now(MSK_TZ)
+    
+    # Считаем разницу в днях по МСК
+    delta_days = (now_msk.date() - dt_msk.date()).days
+    time_str = dt_msk.strftime("%H:%M")
     
     if delta_days == 0:
         return f"Сегодня в {time_str}"
     elif delta_days == 1:
         return f"Вчера в {time_str}"
     else:
-        return f"{dt.strftime('%d.%m.%Y')}, в {time_str}"
+        return f"{dt_msk.strftime('%d.%m.%Y')} в {time_str}"
 
 def format_user(user: disnake.User | disnake.Member | None) -> str:
     """Форматирует пользователя как @Упоминание ( Имя / ID )"""
@@ -45,14 +52,13 @@ def format_user(user: disnake.User | disnake.Member | None) -> str:
     name = f"{user.name}#{discriminator}" if discriminator != '0' else user.name
     return f"{user.mention} ( {name} / {user.id} )"
 
-def build_jeggy_embed(
+def build_log_embed(
     guild: disnake.Guild, 
     title: str, 
     color: disnake.Color, 
     subject_name: str = None, 
     subject_icon_url: str = None
 ) -> disnake.Embed:
-    """Создает эмбед в стиле JeggyBot. Аватарка строго справа."""
     embed = disnake.Embed(title=title, color=color)
     
     # Строго справа ставим аватарку (участника или сервера)
