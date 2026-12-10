@@ -5,12 +5,12 @@ import disnake
 from disnake.ext import commands, tasks
 
 from api import api
-from config import BRAND_COLOR, GUILD_ONLY, TACTICAL_GREEN, UNIFIED_FOOTER, log
+from config import GUILD_ONLY, TACTICAL_GREEN, UNIFIED_FOOTER, log
 
 
 STAT_LABELS = {
     "en": {
-        "category": "📊 Server stats 📊",
+        "category": "Server Stats",
         "all_members": "All Members: {count}",
         "members": "Members: {count}",
         "bots": "Bots: {count}",
@@ -19,7 +19,7 @@ STAT_LABELS = {
         "voice": "In Voice: {count}",
     },
     "ru": {
-        "category": "📊 Статистика сервера 📊",
+        "category": "Статистика сервера",
         "all_members": "Всего участников: {count}",
         "members": "Участники: {count}",
         "bots": "Боты: {count}",
@@ -49,23 +49,9 @@ class Stats(commands.Cog):
         self.update_stats_loop.cancel()
 
     @staticmethod
-    def _compute_metrics(
-        guild: disnake.Guild, include_statuses: bool = False
-    ) -> Dict[str, int]:
+    def _compute_metrics(guild: disnake.Guild) -> Dict[str, int]:
         all_members = guild.member_count or len(guild.members)
-        bots = online = idle = dnd = 0
-
-        for member in guild.members:
-            if member.bot:
-                bots += 1
-            elif include_statuses:
-                if member.status == disnake.Status.online:
-                    online += 1
-                elif member.status == disnake.Status.idle:
-                    idle += 1
-                elif member.status == disnake.Status.dnd:
-                    dnd += 1
-
+        bots = sum(1 for member in guild.members if member.bot)
         members = max(0, all_members - bots)
         channels = sum(
             1 for channel in guild.channels
@@ -79,7 +65,7 @@ class Stats(commands.Cog):
             if not member.bot
         )
 
-        metrics = {
+        return {
             "all_members": all_members,
             "members": members,
             "bots": bots,
@@ -87,14 +73,6 @@ class Stats(commands.Cog):
             "roles": roles,
             "voice": voice,
         }
-        if include_statuses:
-            metrics.update(
-                online=online,
-                idle=idle,
-                dnd=dnd,
-                offline=max(0, members - online - idle - dnd),
-            )
-        return metrics
 
     @staticmethod
     def _format_name(style: str, key: str, value: int) -> str:
@@ -156,15 +134,16 @@ class Stats(commands.Cog):
     @commands.slash_command(
         contexts=GUILD_ONLY,
         name="статистика",
-        description="Управление счётчиками статистики сервера",
+        description="Управление счётчиками статистики в каналах",
     )
+    @commands.default_member_permissions(administrator=True)
+    @commands.has_guild_permissions(administrator=True)
     async def stats_group(self, inter: disnake.ApplicationCommandInteraction):
         pass
 
     @stats_group.sub_command(
         name="настроить", description="Создать или обновить каналы счётчиков"
     )
-    @commands.has_guild_permissions(administrator=True)
     async def stats_setup(
         self,
         inter: disnake.ApplicationCommandInteraction,
@@ -172,8 +151,8 @@ class Stats(commands.Cog):
             name="стиль",
             default="en",
             choices={
-                "🇬🇧 English (All Members: 218)": "en",
-                "🇷🇺 Русский (👥 Всего: 218)": "ru",
+                "English (All Members: 218)": "en",
+                "Русский (Всего участников: 218)": "ru",
             },
             description="Язык подписей каналов",
         ),
@@ -251,7 +230,7 @@ class Stats(commands.Cog):
                 self.ignored_audit_ids.add(target_category.id)
             except disnake.Forbidden:
                 await inter.edit_original_response(
-                    content="⚠️ У бота недостаточно прав для создания категории."
+                    content="У бота недостаточно прав для создания категории."
                 )
                 return
 
@@ -316,13 +295,13 @@ class Stats(commands.Cog):
 
         if not await api.update_stats_config(guild_id, payload):
             await inter.edit_original_response(
-                content="❌ Discord мог применить изменения. API не подтвердило сохранение настроек."
+                content="Discord мог применить изменения. API не подтвердило сохранение настроек."
             )
             return
 
         summary = "\n".join(lines) or "Каналы счётчиков отсутствуют."
         embed = disnake.Embed(
-            title="📊 Статистика сервера",
+            title="Статистика сервера настроена",
             description=(
                 f"**Категория:** `{target_category.name}`\n"
                 "**Автообновление:** каждые 10 минут\n\n"
@@ -336,7 +315,6 @@ class Stats(commands.Cog):
     @stats_group.sub_command(
         name="обновить", description="Обновить счётчики прямо сейчас"
     )
-    @commands.has_guild_permissions(administrator=True)
     @commands.cooldown(1, 300, commands.BucketType.guild)
     async def stats_refresh(self, inter: disnake.ApplicationCommandInteraction):
         await inter.response.defer(ephemeral=True)
@@ -344,7 +322,7 @@ class Stats(commands.Cog):
         stats = config.get("stats") or {}
         if not stats.get("enabled"):
             await inter.edit_original_response(
-                content="⚠️ Статистика отключена или ещё не настроена. Используй `/статистика настроить`."
+                content="Статистика отключена или ещё не настроена. Используй `/статистика настроить`."
             )
             return
 
@@ -354,7 +332,6 @@ class Stats(commands.Cog):
     @stats_group.sub_command(
         name="переключить", description="Включить или приостановить автообновление"
     )
-    @commands.has_guild_permissions(administrator=True)
     async def stats_toggle(self, inter: disnake.ApplicationCommandInteraction):
         await inter.response.defer(ephemeral=True)
         guild_id = str(inter.guild_id)
@@ -366,28 +343,27 @@ class Stats(commands.Cog):
         stats = dict(config.get("stats") or {})
         if not any(stats.get(field) for _, field in STAT_FIELD_MAP):
             await inter.edit_original_response(
-                content="⚠️ Сначала создай счётчики командой `/статистика настроить`."
+                content="Сначала создай счётчики командой `/статистика настроить`."
             )
             return
 
         stats["enabled"] = not stats.get("enabled", False)
         if not await api.update_stats_config(guild_id, stats):
             await inter.edit_original_response(
-                content="❌ API не подтвердило сохранение."
+                content="API не подтвердило сохранение."
             )
             return
 
         message = (
-            "🟢 Автообновление статистики включено."
+            "Автообновление статистики включено."
             if stats["enabled"]
-            else "🟡 Автообновление статистики приостановлено."
+            else "Автообновление статистики приостановлено."
         )
         await inter.edit_original_response(content=message)
 
     @stats_group.sub_command(
         name="отключить", description="Отключить статистику и удалить счётчики"
     )
-    @commands.has_guild_permissions(administrator=True)
     async def stats_remove(
         self,
         inter: disnake.ApplicationCommandInteraction,
@@ -446,61 +422,6 @@ class Stats(commands.Cog):
         await inter.edit_original_response(
             content=f"Статистика отключена. Удалено каналов: {deleted}. Ошибок удаления: {failed}."
         )
-
-    @stats_group.sub_command(name="сервер", description="Показать статистику сервера")
-    async def server_stats(self, inter: disnake.ApplicationCommandInteraction):
-        await inter.response.defer()
-        guild = inter.guild
-        metrics = self._compute_metrics(guild, include_statuses=True)
-
-        embed = disnake.Embed(
-            title=f"📊 Статистика сервера: {guild.name}",
-            color=BRAND_COLOR,
-            timestamp=disnake.utils.utcnow(),
-        )
-        if guild.icon:
-            embed.set_thumbnail(url=guild.icon.url)
-
-        embed.add_field(
-            name="👥 Участники",
-            value=(
-                f"Всего: **{metrics['all_members']}**\n"
-                f"Людей: **{metrics['members']}** | Ботов: **{metrics['bots']}**"
-            ),
-            inline=True,
-        )
-        embed.add_field(
-            name="📡 Онлайн-активность",
-            value=(
-                f"🟢 В сети: **{metrics['online']}** | 🌙 Отошли: **{metrics['idle']}**\n"
-                f"⛔ Не беспокоить: **{metrics['dnd']}** | ⚫ Офлайн: **{metrics['offline']}**"
-            ),
-            inline=True,
-        )
-        embed.add_field(
-            name="🔊 Голосовые каналы",
-            value=f"Сейчас общаются: **{metrics['voice']}** чел.",
-            inline=False,
-        )
-        embed.add_field(
-            name="💬 Структура",
-            value=(
-                f"Каналов: **{metrics['channels']}** "
-                f"(текстовых: {len(guild.text_channels)}, голосовых: {len(guild.voice_channels)})\n"
-                f"Ролей: **{metrics['roles']}**"
-            ),
-            inline=True,
-        )
-        embed.add_field(
-            name="🚀 Бусты",
-            value=(
-                f"Уровень: **{guild.premium_tier}**\n"
-                f"Бустов: **{guild.premium_subscription_count or 0}**"
-            ),
-            inline=True,
-        )
-        embed.set_footer(text=UNIFIED_FOOTER)
-        await inter.edit_original_response(embed=embed)
 
 
 def setup(bot: commands.Bot):

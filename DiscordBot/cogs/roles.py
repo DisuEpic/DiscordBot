@@ -46,7 +46,7 @@ class Roles(commands.Cog):
         role = inter.guild.get_role(int(role_id)) if role_id.isdecimal() else None
         if role is None:
             await inter.followup.send(
-                "⚠️ Данная роль больше не существует на сервере.",
+                "Данная роль больше не существует на сервере.",
                 ephemeral=True,
                 allowed_mentions=SAFE_MENTIONS,
             )
@@ -57,7 +57,7 @@ class Roles(commands.Cog):
         bot_top_role = inter.guild.me.top_role if inter.guild.me else None
         if role_id not in allowed_ids or not is_safe_to_restore_role(role, bot_top_role):
             await inter.followup.send(
-                "⚠️ Эта роль больше недоступна для выбора.",
+                "Эта роль больше недоступна для выбора.",
                 ephemeral=True,
                 allowed_mentions=SAFE_MENTIONS,
             )
@@ -94,13 +94,13 @@ class Roles(commands.Cog):
 
         except disnake.Forbidden:
             await inter.followup.send(
-                "⚠️ Ошибка прав: роль бота должна находиться выше этой роли в настройках сервера.",
+                "Ошибка прав: роль бота должна находиться выше этой роли в настройках сервера.",
                 ephemeral=True,
                 allowed_mentions=SAFE_MENTIONS,
             )
         except disnake.HTTPException:
             await inter.followup.send(
-                "❌ Discord не подтвердил изменение роли.",
+                "Discord не подтвердил изменение роли.",
                 ephemeral=True,
                 allowed_mentions=SAFE_MENTIONS,
             )
@@ -117,7 +117,7 @@ class Roles(commands.Cog):
         pass
 
     @roles.sub_command(
-        name="выдать", description="Выдать роль участнику (для модераторов)"
+        name="выдать", description="Выдать роль участнику"
     )
     @commands.has_guild_permissions(manage_roles=True)
     async def give_role_cmd(
@@ -135,10 +135,10 @@ class Roles(commands.Cog):
             await member.add_roles(role, reason=f"Выдано модератором {inter.author}")
             await self._finish(inter)
         except disnake.Forbidden:
-            await self._error(inter, "⚠️ Роль бота должна стоять выше выдаваемой роли.")
+            await self._error(inter, "Роль бота должна стоять выше выдаваемой роли.")
 
     @roles.sub_command(
-        name="снять", description="Снять роль с участника (для модераторов)"
+        name="снять", description="Снять роль с участника"
     )
     @commands.has_guild_permissions(manage_roles=True)
     async def take_role_cmd(
@@ -156,10 +156,10 @@ class Roles(commands.Cog):
             await member.remove_roles(role, reason=f"Снято модератором {inter.author}")
             await self._finish(inter)
         except disnake.Forbidden:
-            await self._error(inter, "⚠️ Роль бота должна стоять выше снимаемой роли.")
+            await self._error(inter, "Роль бота должна стоять выше снимаемой роли.")
 
     @roles.sub_command(
-        name="добавить", description="Добавить роль в базу данных с категорией"
+        name="добавить", description="Добавить роль в каталог с категорией"
     )
     @commands.has_guild_permissions(administrator=True)
     async def add_role(
@@ -169,11 +169,11 @@ class Roles(commands.Cog):
         category: str = commands.Param(
             name="категория", description="Например: Игры, Уведомления, Пол, Цвета"
         ),
-        emoji: str = commands.Param(
-            name="эмодзи", description="Смайлик для кнопки (например: 🎮)"
+        emoji: Optional[str] = commands.Param(
+            name="эмодзи", default=None, description="Эмодзи для кнопки (необязательно)"
         ),
         custom_name: Optional[str] = commands.Param(
-            name="название", default=None, description="Свое название"
+            name="название", default=None, description="Своё название"
         ),
     ):
         await inter.response.defer(ephemeral=True)
@@ -193,7 +193,7 @@ class Roles(commands.Cog):
         if len(category_roles) >= MAX_ROLES_PER_CATEGORY:
             await self._error(
                 inter,
-                f"⚠️ В категории **«{clean_category}»** уже достигнут лимит "
+                f"В категории **«{clean_category}»** уже достигнут лимит "
                 f"в **{MAX_ROLES_PER_CATEGORY}** ролей.",
             )
             return
@@ -202,15 +202,15 @@ class Roles(commands.Cog):
         if await api.add_role(
             guild_id=guild_id,
             category=clean_category,
-            emoji=emoji,
+            emoji=(emoji or "").strip(),
             role_id=str(role.id),
             name=name,
         ):
             await self._finish(inter)
         else:
-            await self._error(inter, "❌ Ошибка при сохранении роли в API.")
+            await self._error(inter, "Ошибка при сохранении роли в API.")
 
-    @roles.sub_command(name="удалить", description="Удалить роль из базы данных")
+    @roles.sub_command(name="удалить", description="Удалить роль из каталога")
     @commands.has_guild_permissions(administrator=True)
     async def delete_role(
         self,
@@ -221,10 +221,10 @@ class Roles(commands.Cog):
         if await api.delete_role(str(inter.guild_id), str(role.id)):
             await self._finish(inter)
         else:
-            await self._error(inter, "❌ Роль не найдена в базе данных.")
+            await self._error(inter, "Роль не найдена в базе данных.")
 
     @roles.sub_command(
-        name="очистить_категорию", description="Удалить ВСЕ роли категории из базы"
+        name="очистить_категорию", description="Удалить все роли категории из базы"
     )
     @commands.has_guild_permissions(administrator=True)
     async def clear_category_roles(
@@ -236,7 +236,7 @@ class Roles(commands.Cog):
         if await api.delete_category_roles(str(inter.guild_id), category):
             await self._finish(inter)
         else:
-            await self._error(inter, f"❌ В категории **«{category}»** не найдено ролей.")
+            await self._error(inter, f"В категории **«{category}»** не найдено ролей.")
 
     @role_panel.sub_command(
         name="отправить", description="Отправить блок выбора ролей одной категории"
@@ -257,7 +257,7 @@ class Roles(commands.Cog):
         single_choice: bool = commands.Param(
             name="одна_роль",
             default=False,
-            description="Разрешить выбрать только ОДНУ роль из этого блока? (например, Пол или Цвет)",
+            description="Разрешить выбрать только одну роль из этого блока",
         ),
     ):
         await inter.response.defer(ephemeral=True)
@@ -270,12 +270,12 @@ class Roles(commands.Cog):
         ][:MAX_ROLES_PER_CATEGORY]
 
         if not target_roles:
-            await self._error(inter, f"⚠️ В категории **«{category}»** нет добавленных ролей.")
+            await self._error(inter, f"В категории **«{category}»** нет добавленных ролей.")
             return
 
         embed = disnake.Embed(
-            title=title or f"🎭 Выбор ролей: {category}",
-            description=description or "Нажмите на кнопку для получения/снятия роли:",
+            title=title or f"Выбор ролей: {category}",
+            description=description or "Нажмите на кнопку для получения или снятия роли:",
             color=BRAND_COLOR,
         )
         add_chunked_role_fields(embed, "Доступные роли:", target_roles)
@@ -299,7 +299,7 @@ class Roles(commands.Cog):
             and inter.guild.get_role(int(item["roleId"]))
         ]
         if not guild_roles:
-            await self._error(inter, "⚠️ В базе данных пока нет добавленных ролей.")
+            await self._error(inter, "В базе данных пока нет добавленных ролей.")
             return
 
         categories: Dict[str, List[Dict[str, Any]]] = {}
@@ -310,7 +310,7 @@ class Roles(commands.Cog):
         for category, items in categories.items():
             subset = items[:MAX_ROLES_PER_CATEGORY]
             embed = disnake.Embed(
-                title=f"🎭 Выбор ролей: {category}",
+                title=f"Выбор ролей: {category}",
                 description="Выберите необходимые роли с помощью кнопок ниже:",
                 color=BRAND_COLOR,
             )
@@ -346,19 +346,19 @@ class Roles(commands.Cog):
         single_choice: Optional[bool] = commands.Param(
             name="одна_роль",
             default=None,
-            description="Разрешить выбрать только ОДНУ роль из этого блока?",
+            description="Разрешить выбрать только одну роль из этого блока",
         ),
     ):
         await inter.response.defer(ephemeral=True)
         try:
             msg = await inter.channel.fetch_message(int(message_id))
         except Exception:
-            await self._error(inter, "❌ Сообщение с таким ID не найдено в этом канале.")
+            await self._error(inter, "Сообщение с таким ID не найдено в этом канале.")
             return
 
         if msg.author.id != self.bot.user.id:
             await self._error(
-                inter, "❌ Можно редактировать только сообщения, отправленные ботом."
+                inter, "Можно редактировать только сообщения, отправленные ботом."
             )
             return
 
@@ -371,7 +371,7 @@ class Roles(commands.Cog):
         ][:MAX_ROLES_PER_CATEGORY]
 
         if not target_roles:
-            await self._error(inter, f"⚠️ В категории **«{category}»** нет актуальных ролей.")
+            await self._error(inter, f"В категории **«{category}»** нет актуальных ролей.")
             return
 
         if single_choice is None:
@@ -384,7 +384,7 @@ class Roles(commands.Cog):
             use_single_choice = single_choice
 
         old_embed = msg.embeds[0] if msg.embeds else None
-        embed_title = title or (old_embed.title if old_embed else f"🎭 Выбор ролей: {category}")
+        embed_title = title or (old_embed.title if old_embed else f"Выбор ролей: {category}")
         embed_desc = description or (
             old_embed.description if old_embed else "Нажмите на кнопку для выбора:"
         )

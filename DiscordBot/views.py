@@ -1,4 +1,4 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import disnake
 
@@ -11,7 +11,7 @@ class VerifyView(disnake.ui.View):
     def __init__(
         self,
         button_label: str = "Пройти верификацию",
-        button_emoji: str = "✅",
+        button_emoji: Optional[str] = None,
         use_captcha: bool = False,
     ):
         super().__init__(timeout=None)
@@ -20,7 +20,7 @@ class VerifyView(disnake.ui.View):
             disnake.ui.Button(
                 label=button_label,
                 style=disnake.ButtonStyle.success,
-                emoji=parse_emoji(button_emoji) or "✅",
+                emoji=parse_emoji(button_emoji),
                 custom_id=custom_id,
             )
         )
@@ -53,34 +53,34 @@ class ConfirmResetView(disnake.ui.View):
         self.author_id = author_id
 
     @disnake.ui.button(
-        label="Подтвердить сброс", style=disnake.ButtonStyle.danger, emoji="⚠️"
+        label="Подтвердить сброс", style=disnake.ButtonStyle.danger
     )
     async def confirm(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
         if inter.author.id != self.author_id:
             await inter.response.send_message(
-                "❌ Только автор команды может управлять этой панелью.", ephemeral=True
+                "Только автор команды может управлять этой панелью.", ephemeral=True
             )
             return
 
         await inter.response.defer()
         if await api.reset_guild_config(str(inter.guild_id)):
             await inter.edit_original_response(
-                content="♻️ Настройки Mirei, управляемые этой панелью, сброшены.",
+                content="Настройки Mirei, управляемые этой панелью, сброшены.",
                 embed=None,
                 view=None,
             )
         else:
             await inter.edit_original_response(
-                content="❌ API не подтвердило сброс настроек.",
+                content="API не подтвердило сброс настроек.",
                 embed=None,
                 view=None,
             )
 
-    @disnake.ui.button(label="Отмена", style=disnake.ButtonStyle.secondary, emoji="↩️")
+    @disnake.ui.button(label="Отмена", style=disnake.ButtonStyle.secondary)
     async def cancel(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
         if inter.author.id != self.author_id:
             await inter.response.send_message(
-                "❌ Только автор команды может управлять этой панелью.", ephemeral=True
+                "Только автор команды может управлять этой панелью.", ephemeral=True
             )
             return
 
@@ -97,46 +97,14 @@ class SettingsDashboardView(disnake.ui.View):
     @disnake.ui.select(
         placeholder="Отключить или сбросить настройку",
         options=[
-            disnake.SelectOption(
-                label="Отключить роль верификации",
-                value="verificationRoleId",
-                emoji="🛡️",
-            ),
-            disnake.SelectOption(
-                label="Отключить канал приветствий",
-                value="welcomeChannelId",
-                emoji="👋",
-            ),
-            disnake.SelectOption(
-                label="Отключить канал журнала",
-                value="logChannelId",
-                emoji="📜",
-            ),
-            disnake.SelectOption(
-                label="Отключить временные голосовые комнаты",
-                value="voiceGeneratorChannelId",
-                emoji="🔊",
-            ),
-            disnake.SelectOption(
-                label="Сбросить шаблон имени комнат",
-                value="voiceRoomTemplate",
-                emoji="🏷️",
-            ),
-            disnake.SelectOption(
-                label="Отключить канал-ловушку",
-                value="trapChannelId",
-                emoji="🤫",
-            ),
-            disnake.SelectOption(
-                label="Сбросить текст приветствия",
-                value="welcomeText",
-                emoji="📝",
-            ),
-            disnake.SelectOption(
-                label="Сбросить настройки ИИ",
-                value="aiReset",
-                emoji="💠",
-            ),
+            disnake.SelectOption(label="Отключить роль верификации", value="verificationRoleId"),
+            disnake.SelectOption(label="Отключить канал приветствий", value="welcomeChannelId"),
+            disnake.SelectOption(label="Отключить канал журнала", value="logChannelId"),
+            disnake.SelectOption(label="Отключить временные голосовые комнаты", value="voiceGeneratorChannelId"),
+            disnake.SelectOption(label="Сбросить шаблон имени комнат", value="voiceRoomTemplate"),
+            disnake.SelectOption(label="Отключить канал-ловушку", value="trapChannelId"),
+            disnake.SelectOption(label="Сбросить текст приветствия", value="welcomeText"),
+            disnake.SelectOption(label="Сбросить настройки ИИ", value="aiReset"),
         ],
     )
     async def remove_single_config(
@@ -144,7 +112,7 @@ class SettingsDashboardView(disnake.ui.View):
     ):
         if inter.author.id != self.author_id:
             await inter.response.send_message(
-                "❌ Только автор команды может управлять этой панелью.", ephemeral=True
+                "Только автор команды может управлять этой панелью.", ephemeral=True
             )
             return
 
@@ -159,14 +127,14 @@ class SettingsDashboardView(disnake.ui.View):
 
         choice = select.values[0]
         labels = {
-            "verificationRoleId": "🛡️ Роль верификации отключена.",
-            "welcomeChannelId": "👋 Канал приветствий отключён.",
-            "logChannelId": "📜 Канал журнала отключён.",
-            "voiceGeneratorChannelId": "🔊 Создание временных комнат отключено.",
-            "voiceRoomTemplate": "🏷️ Шаблон имени комнат сброшен.",
-            "trapChannelId": "🤫 Канал-ловушка отключён.",
-            "welcomeText": "📝 Текст приветствия сброшен.",
-            "aiReset": "💠 Настройки ИИ сброшены.",
+            "verificationRoleId": "Роль верификации отключена.",
+            "welcomeChannelId": "Канал приветствий отключён.",
+            "logChannelId": "Канал журнала отключён.",
+            "voiceGeneratorChannelId": "Создание временных комнат отключено.",
+            "voiceRoomTemplate": "Шаблон имени комнат сброшен.",
+            "trapChannelId": "Канал-ловушка отключён.",
+            "welcomeText": "Текст приветствия сброшен.",
+            "aiReset": "Настройки ИИ сброшены.",
         }
 
         saved = False
@@ -207,18 +175,18 @@ class SettingsDashboardView(disnake.ui.View):
 
         if saved:
             await inter.edit_original_response(
-                content=f"✅ {labels[choice]} Вызови `/настройки показать`, чтобы обновить панель."
+                content=f"{labels[choice]} Вызови `/настройки показать`, чтобы обновить панель."
             )
         else:
             await inter.edit_original_response(
-                content="❌ API не подтвердило сохранение настройки."
+                content="API не подтвердило сохранение настройки."
             )
 
-    @disnake.ui.button(label="Список ролей в БД", style=disnake.ButtonStyle.primary, emoji="📋")
+    @disnake.ui.button(label="Список ролей в БД", style=disnake.ButtonStyle.primary)
     async def view_roles(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
         if inter.author.id != self.author_id:
             await inter.response.send_message(
-                "❌ Только автор команды может просматривать эту панель.", ephemeral=True
+                "Только автор команды может просматривать эту панель.", ephemeral=True
             )
             return
 
@@ -233,7 +201,7 @@ class SettingsDashboardView(disnake.ui.View):
 
         if not guild_roles:
             await inter.edit_original_response(
-                content="⚠️ В каталоге этого сервера пока нет добавленных ролей."
+                content="В каталоге этого сервера пока нет добавленных ролей."
             )
             return
 
@@ -242,28 +210,28 @@ class SettingsDashboardView(disnake.ui.View):
             categories.setdefault(role.get("category") or "Общие", []).append(role)
 
         embed = disnake.Embed(
-            title="📋 Роли сервера, сохранённые в базе данных",
+            title="Роли сервера, сохранённые в базе данных",
             description="Роли по категориям:",
             color=BRAND_COLOR,
         )
         for category, roles in categories.items():
-            add_chunked_role_fields(embed, f"📁 {category}", roles)
+            add_chunked_role_fields(embed, category, roles)
         embed.set_footer(text=UNIFIED_FOOTER)
         await inter.edit_original_response(embed=embed)
 
     @disnake.ui.button(
-        label="Сбросить настройки", style=disnake.ButtonStyle.danger, emoji="♻️"
+        label="Сбросить настройки", style=disnake.ButtonStyle.danger
     )
     async def full_reset(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
         if inter.author.id != self.author_id:
             await inter.response.send_message(
-                "❌ Только автор команды может управлять этой панелью.", ephemeral=True
+                "Только автор команды может управлять этой панелью.", ephemeral=True
             )
             return
 
         await inter.response.edit_message(
             content=(
-                "⚠️ Сбросить настройки Mirei, управляемые этой панелью? "
+                "Сбросить настройки Mirei, управляемые этой панелью? "
                 "Фильтры автомодерации управляются через `/автомод`."
             ),
             view=ConfirmResetView(self.author_id),

@@ -9,10 +9,10 @@ import disnake
 from api import api
 from config import TACTICAL_GREEN, UNIFIED_FOOTER
 
-DEFAULT_WELCOME_TITLE = "🌸 Добро пожаловать на {server}!"
+DEFAULT_WELCOME_TITLE = "Добро пожаловать на {server}"
 DEFAULT_WELCOME_DESC = (
     "Приветствуем, {user}!\n"
-    "Рады видеть тебя на нашем сервере!"
+    "Рады видеть тебя на нашем сервере."
 )
 
 MAX_LOG_BUFFER_PER_GUILD = 100
@@ -123,6 +123,8 @@ async def _send_embed_batch(channel: disnake.TextChannel, embeds: List[disnake.E
             embed.timestamp = now
         if not embed.footer or not embed.footer.text or embed.footer.text == UNIFIED_FOOTER:
             embed.set_footer(text="Обновлено")
+        if not embed.thumbnail and channel.guild and channel.guild.icon:
+            embed.set_thumbnail(url=channel.guild.icon.url)
 
     webhook = await _get_or_create_log_webhook(channel)
     if webhook is not None:
@@ -130,7 +132,7 @@ async def _send_embed_batch(channel: disnake.TextChannel, embeds: List[disnake.E
             me = channel.guild.me
             await webhook.send(
                 embeds=embeds,
-                username=me.display_name if me else "Mirei • Аудит",
+                username=me.display_name if me else "Mirei",
                 avatar_url=me.display_avatar.url if me else None,
             )
             return
@@ -244,7 +246,12 @@ def parse_emoji(raw: Optional[str]):
 
 
 def add_chunked_role_fields(embed: disnake.Embed, field_name: str, roles_list: List[Dict[str, Any]]):
-    lines = [f"• {r.get('emoji', '🔹')} <@&{r['roleId']}> — **{r['name']}**" for r in roles_list]
+    lines = []
+    for r in roles_list:
+        emoji = (r.get("emoji") or "").strip()
+        prefix = f"{emoji} " if emoji else "• "
+        lines.append(f"{prefix}<@&{r['roleId']}> — **{r['name']}**")
+
     chunks: List[str] = []
     current_chunk = ""
 
@@ -267,15 +274,15 @@ def add_chunked_role_fields(embed: disnake.Embed, field_name: str, roles_list: L
 
 def check_moderation_target(inter: disnake.ApplicationCommandInteraction, target: disnake.Member) -> Optional[str]:
     if target.id == inter.author.id:
-        return "❌ Вы не можете применить это действие к самому себе."
+        return "Вы не можете применить это действие к самому себе."
     if target.id == inter.bot.user.id:
-        return "❌ Вы не можете применить это действие к боту Mirei."
+        return "Вы не можете применить это действие к боту Mirei."
     if target.id == inter.guild.owner_id:
-        return "❌ Невозможно применить наказание к владельцу сервера."
+        return "Невозможно применить наказание к владельцу сервера."
     if inter.author.id != inter.guild.owner_id and target.top_role >= inter.author.top_role:
-        return "❌ Вы не можете применить это действие к участнику с ролью равной или выше вашей."
+        return "Вы не можете применить это действие к участнику с ролью равной или выше вашей."
     if inter.guild.me and target.top_role >= inter.guild.me.top_role:
-        return "⚠️ Роль этого участника находится выше или на одном уровне с ролью бота."
+        return "Роль этого участника находится выше или на одном уровне с ролью бота."
     return None
 
 
@@ -283,11 +290,11 @@ def check_role_target(inter: disnake.ApplicationCommandInteraction, target: disn
     is_owner = inter.author.id == inter.guild.owner_id
 
     if not is_owner and role >= inter.author.top_role:
-        return "❌ Вы не можете управлять ролью, равной или выше вашей собственной."
+        return "Вы не можете управлять ролью, равной или выше вашей собственной."
     if not is_owner and target.id != inter.author.id and target.top_role >= inter.author.top_role:
-        return "❌ Вы не можете менять роли участника с ролью равной или выше вашей."
+        return "Вы не можете менять роли участника с ролью равной или выше вашей."
     if role.is_default() or role.managed:
-        return "❌ Эту роль нельзя выдавать или снимать вручную (системная или интеграционная)."
+        return "Эту роль нельзя выдавать или снимать вручную (системная или интеграционная)."
     if inter.guild.me and role >= inter.guild.me.top_role:
-        return "⚠️ Эта роль находится выше или на одном уровне с ролью бота."
+        return "Эта роль находится выше или на одном уровне с ролью бота."
     return None

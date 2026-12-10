@@ -77,14 +77,14 @@ async def fetch_recent_audit_entry(
 
 def _channel_type_label(channel: disnake.abc.GuildChannel) -> str:
     if isinstance(channel, disnake.TextChannel):
-        return "💬 Текстовый"
+        return "Текстовый"
     if isinstance(channel, disnake.VoiceChannel):
-        return "🔈 Голосовой"
+        return "Голосовой"
     if isinstance(channel, disnake.StageChannel):
-        return "🎙️ Трибуна"
+        return "Трибуна"
     if isinstance(channel, disnake.ForumChannel):
-        return "🗂️ Форум"
-    return "📁 Категория"
+        return "Форум"
+    return "Категория"
 
 
 class Audit(commands.Cog):
@@ -294,11 +294,19 @@ class Audit(commands.Cog):
         if guild is None:
             return
 
-        embed = build_log_embed(guild, "Сообщение изменено", ACCENT_GOLD)
+        author_id = author_data.get("id")
+        member = guild.get_member(int(author_id)) if author_id and str(author_id).isdigit() else None
+
+        embed = build_log_embed(
+            guild,
+            "Сообщение изменено",
+            ACCENT_GOLD,
+            subject_icon_url=member.display_avatar.url if member else None,
+        )
         embed.add_field(
             name="Информация",
             value=(
-                f"**Автор:** <@{author_data.get('id', 0)}>\n"
+                f"**Автор:** <@{author_id or 0}>\n"
                 f"**Канал:** <#{payload.channel_id}>\n"
                 f"**ID сообщения:** `{payload.message_id}`"
             ),
@@ -376,7 +384,7 @@ class Audit(commands.Cog):
         )
         info_text = f"**Участник:** {format_user(member)}\n**Возраст аккаунта:** `{age_days} дн.`"
         if young:
-            info_text += " ⚠️ **новый аккаунт**"
+            info_text += " **(новый аккаунт)**"
         embed.add_field(name="Информация", value=info_text, inline=False)
 
         if restored_roles:
@@ -404,7 +412,7 @@ class Audit(commands.Cog):
                 }
 
             self._last_raid_alert[member.guild.id] = now
-            alert = build_log_embed(member.guild, "ВОЗМОЖНЫЙ РЕЙД", COMBAT_RED)
+            alert = build_log_embed(member.guild, "Возможный рейд", COMBAT_RED)
             alert.add_field(
                 name="Информация",
                 value=(
@@ -421,7 +429,6 @@ class Audit(commands.Cog):
         entry = await fetch_recent_audit_entry(member.guild, disnake.AuditLogAction.kick, target_id=member.id)
 
         if entry and entry.user:
-            # Если кикнул сам бот (ловушка, /модерация кик, автокик), событие уже залогировано модулем
             if entry.user.id == self._bot_id:
                 return
 

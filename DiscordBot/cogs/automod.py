@@ -8,7 +8,7 @@ from disnake.ext import commands
 
 from api import api
 from config import GUILD_ONLY, log
-from utils import send_log
+from utils import build_log_embed, format_user, send_log
 
 
 FILTERS = {
@@ -296,18 +296,20 @@ class AutoModeration(commands.Cog):
         except disnake.HTTPException:
             pass
 
-        await send_log(
+        embed = build_log_embed(
             guild,
-            disnake.Embed(
-                title="AutoMod Mirei удалил сообщение",
-                description=(
-                    f"Участник: {author.mention}\n"
-                    f"Канал: {message.channel.mention}\n"
-                    f"Причина: {reason}"
-                ),
-                color=disnake.Color.orange(),
-            ),
+            "Автомод удалил сообщение",
+            disnake.Color.orange(),
+            subject_icon_url=author.display_avatar.url,
+            footer_text="Удалено",
         )
+        embed.add_field(
+            name="Информация",
+            value=f"**Участник:** {format_user(author)}\n**Канал:** {message.channel.mention}",
+            inline=False,
+        )
+        embed.add_field(name="Причина", value=reason, inline=False)
+        await send_log(guild, embed)
         return True
 
     async def check_message(self, message: disnake.Message) -> bool:

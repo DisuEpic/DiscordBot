@@ -9,10 +9,22 @@ from disnake.ext import commands, tasks
 from api import api
 from cogs.audit import is_safe_to_restore_role
 from config import (
-    GUILD_ONLY, VERIFY_TIMEOUT_MINUTES, VERIFY_WINDOW_HOURS,
-    CAPTCHA_ACCOUNT_DAYS, TACTICAL_GREEN, COMBAT_RED, UNIFIED_FOOTER, log,
+    CAPTCHA_ACCOUNT_DAYS,
+    COMBAT_RED,
+    GUILD_ONLY,
+    TACTICAL_GREEN,
+    UNIFIED_FOOTER,
+    VERIFY_TIMEOUT_MINUTES,
+    VERIFY_WINDOW_HOURS,
+    log,
 )
-from utils import send_log, send_welcome_card, check_moderation_target
+from utils import (
+    build_log_embed,
+    check_moderation_target,
+    format_user,
+    send_log,
+    send_welcome_card,
+)
 from views import VerifyView
 
 
@@ -34,14 +46,14 @@ class CaptchaModal(disnake.ui.Modal):
             )
         ]
         super().__init__(
-            title="💠 Защита от ботов (Mirei Captcha)", components=components
+            title="Проверка на робота (Mirei Captcha)", components=components
         )
 
     async def callback(self, inter: disnake.ModalInteraction):
         user_input = inter.text_values.get("captcha_input", "").strip().upper()
         if user_input != self.expected_code:
             await inter.response.send_message(
-                "❌ Неверный код. Нажмите кнопку верификации и попробуйте ещё раз.",
+                "Неверный код. Нажмите кнопку верификации и попробуйте ещё раз.",
                 ephemeral=True,
             )
             return
@@ -76,7 +88,7 @@ class Verification(commands.Cog):
 
         if not verify_role_id or not str(verify_role_id).isdigit():
             await inter.followup.send(
-                "❌ Роль верификации ещё не настроена администрацией.",
+                "Роль верификации ещё не настроена администрацией.",
                 ephemeral=True,
             )
             return
@@ -84,7 +96,7 @@ class Verification(commands.Cog):
         verify_role = inter.guild.get_role(int(verify_role_id))
         if not verify_role:
             await inter.followup.send(
-                "⚠️ Роль верификации не найдена на сервере.", ephemeral=True
+                "Роль верификации не найдена на сервере.", ephemeral=True
             )
             return
 
@@ -112,7 +124,7 @@ class Verification(commands.Cog):
         if was_already_verified and not roles_to_give and profile and profile.get("isVerified"):
             if respond_ephemeral:
                 await inter.followup.send(
-                    "✅ Вы уже верифицированы на сервере.", ephemeral=True
+                    "Вы уже верифицированы на сервере.", ephemeral=True
                 )
             return
 
@@ -132,7 +144,7 @@ class Verification(commands.Cog):
 
             if respond_ephemeral:
                 await inter.followup.send(
-                    "✅ Проверка пройдена! Доступ к серверу открыт.", ephemeral=True
+                    "Проверка пройдена! Доступ к серверу открыт.", ephemeral=True
                 )
 
             if was_already_verified:
@@ -144,20 +156,16 @@ class Verification(commands.Cog):
             )
 
             roles_mentions = ", ".join(role.mention for role in roles_to_give)
-            captcha_note = (
-                "\n**Проверка:** 🛡️ Капча пройдена (новый аккаунт)" if passed_captcha else ""
+            embed = build_log_embed(
+                inter.guild,
+                "Участник верифицирован",
+                TACTICAL_GREEN,
+                subject_icon_url=inter.author.display_avatar.url,
             )
-            embed = disnake.Embed(
-                title="✅ Участник верифицирован",
-                description=(
-                    f"**Участник:** {inter.author.mention} (`{inter.author.id}`)\n"
-                    f"**Выданы роли:** {roles_mentions}{captcha_note}"
-                ),
-                color=TACTICAL_GREEN,
-                timestamp=disnake.utils.utcnow(),
-            )
-            embed.set_thumbnail(url=inter.author.display_avatar.url)
-            embed.set_footer(text=UNIFIED_FOOTER)
+            info_text = f"**Участник:** {format_user(inter.author)}\n**Выданы роли:** {roles_mentions}"
+            if passed_captcha:
+                info_text += "\n**Проверка:** капча пройдена (новый аккаунт)"
+            embed.add_field(name="Информация", value=info_text, inline=False)
             await send_log(inter.guild, embed)
 
         except disnake.HTTPException:
@@ -186,7 +194,12 @@ class Verification(commands.Cog):
         name="верификация",
         description="Управление верификацией",
     )
+    @commands.default_member_permissions(moderate_members=True)
     async def verification(self, inter: disnake.ApplicationCommandInteraction):
+        pass
+
+    @verification.sub_command_group(name="панель")
+    async def verify_panel_group(self, inter: disnake.ApplicationCommandInteraction):
         pass
 
     @verification.sub_command(
@@ -248,24 +261,24 @@ class Verification(commands.Cog):
 
         await inter.edit_original_response(
             content=(
-                f"🚫 Верификация участника {member.mention} снята. "
+                f"Верификация участника {member.mention} снята. "
                 f"Удалено ролей: **{len(roles_to_remove)}**. Профиль в БД очищен."
             )
         )
 
-        embed = disnake.Embed(
-            title="🚫 Верификация снята",
-            description=(
-                f"**Участник:** {member.mention} (`{member.id}`)\n"
-                f"**Модератор:** {inter.author.mention}\n"
-                f"**Причина:** {reason}\n"
-                f"**Снято ролей:** `{len(roles_to_remove)}` шт."
-            ),
-            color=COMBAT_RED,
-            timestamp=disnake.utils.utcnow(),
+        embed = build_log_embed(
+            inter.guild,
+            "Верификация снята",
+            COMBAT_RED,
+            subject_icon_url=member.display_avatar.url,
         )
-        embed.set_thumbnail(url=member.display_avatar.url)
-        embed.set_footer(text=UNIFIED_FOOTER)
+        embed.add_field(
+            name="Информация",
+            value=f"**Участник:** {format_user(member)}\n**Снято ролей:** `{len(roles_to_remove)}` шт.",
+            inline=False,
+        )
+        embed.add_field(name="Модератор", value=format_user(inter.author), inline=False)
+        embed.add_field(name="Причина", value=reason, inline=False)
         await send_log(inter.guild, embed)
 
     @tasks.loop(minutes=1.0)
@@ -309,7 +322,7 @@ class Verification(commands.Cog):
                 try:
                     try:
                         dm_embed = disnake.Embed(
-                            title="⏳ Превышен лимит ожидания верификации",
+                            title="Превышен лимит ожидания верификации",
                             description=(
                                 f"Здравствуйте, **{member.display_name}**.\n\n"
                                 f"Время на верификацию на сервере **{guild.name}** "
@@ -326,16 +339,22 @@ class Verification(commands.Cog):
                     await member.kick(
                         reason=f"Не прошёл верификацию за {timeout_minutes} минут"
                     )
-                    embed = disnake.Embed(
-                        title="⏳ Исключение (Таймаут верификации)",
-                        description=(
-                            f"**Участник:** {member.mention} (`{member.id}`)\n"
-                            f"**Причина:** Не прошёл верификацию за `{timeout_minutes}` мин."
-                        ),
-                        color=COMBAT_RED,
-                        timestamp=disnake.utils.utcnow(),
+                    embed = build_log_embed(
+                        guild,
+                        "Исключение (Таймаут верификации)",
+                        COMBAT_RED,
+                        subject_icon_url=member.display_avatar.url,
                     )
-                    embed.set_footer(text=UNIFIED_FOOTER)
+                    embed.add_field(
+                        name="Информация",
+                        value=f"**Участник:** {format_user(member)}",
+                        inline=False,
+                    )
+                    embed.add_field(
+                        name="Причина",
+                        value=f"Не прошёл верификацию за `{timeout_minutes}` мин.",
+                        inline=False,
+                    )
                     await send_log(guild, embed)
                     await asyncio.sleep(1.0)
                 except disnake.Forbidden:
@@ -351,8 +370,8 @@ class Verification(commands.Cog):
     async def before_check_unverified(self):
         await self.bot.wait_until_ready()
 
-    @verification.sub_command(
-        name="отправить_панель",
+    @verify_panel_group.sub_command(
+        name="отправить",
         description="Отправить панель верификации",
     )
     @commands.has_guild_permissions(administrator=True)
@@ -360,13 +379,15 @@ class Verification(commands.Cog):
         self,
         inter: disnake.ApplicationCommandInteraction,
         title: str = commands.Param(
-            name="заголовок", default="🛡️ Верификация на сервере"
+            name="заголовок", default="Верификация на сервере"
         ),
         description: Optional[str] = commands.Param(name="описание", default=None),
         button_label: str = commands.Param(
             name="надпись", default="Пройти верификацию"
         ),
-        button_emoji: str = commands.Param(name="эмодзи", default="✅"),
+        button_emoji: Optional[str] = commands.Param(
+            name="эмодзи", default=None, description="Эмодзи для кнопки (необязательно)"
+        ),
         use_captcha: Optional[bool] = commands.Param(
             name="капча", default=None, description="Включить капчу для новых аккаунтов?"
         ),
@@ -377,8 +398,8 @@ class Verification(commands.Cog):
             use_captcha = (cfg.get("security") or {}).get("useCaptcha", True)
 
         panel_description = description or (
-            f"Добро пожаловать на сервер **{inter.guild.name}**!\n"
-            "Нажмите кнопку верификации, чтобы подтвердить профиль и получить доступ к каналам."
+            f"Добро пожаловать на сервер **{inter.guild.name}**.\n"
+            "Нажмите кнопку ниже, чтобы подтвердить профиль и получить доступ к каналам."
         )
         embed = disnake.Embed(
             title=title, description=panel_description, color=TACTICAL_GREEN
@@ -396,11 +417,11 @@ class Verification(commands.Cog):
             if use_captcha else "в 1 клик"
         )
         await inter.edit_original_response(
-            content=f"✅ Панель верификации ({mode}) отправлена."
+            content=f"Панель верификации ({mode}) отправлена."
         )
 
-    @verification.sub_command(
-        name="обновить_панель",
+    @verify_panel_group.sub_command(
+        name="обновить",
         description="Отредактировать панель верификации",
     )
     @commands.has_guild_permissions(administrator=True)
@@ -431,12 +452,12 @@ class Verification(commands.Cog):
             message = await inter.channel.fetch_message(int(message_id))
         except (ValueError, disnake.HTTPException):
             await inter.edit_original_response(
-                content="❌ Не удалось получить сообщение с таким ID в этом канале."
+                content="Не удалось получить сообщение с таким ID в этом канале."
             )
             return
 
         if message.author.id != self.bot.user.id or not message.embeds:
-            await inter.edit_original_response(content="❌ Это сообщение нельзя отредактировать.")
+            await inter.edit_original_response(content="Это сообщение нельзя отредактировать.")
             return
 
         old_embed = message.embeds[0]
@@ -458,7 +479,7 @@ class Verification(commands.Cog):
             old_button.label if old_button and old_button.label else "Пройти верификацию"
         )
         new_emoji = button_emoji or (
-            str(old_button.emoji) if old_button and old_button.emoji else "✅"
+            str(old_button.emoji) if old_button and old_button.emoji else None
         )
         if use_captcha is None:
             use_captcha = getattr(old_button, "custom_id", "") == "persistent_verify_captcha"
@@ -469,7 +490,7 @@ class Verification(commands.Cog):
             use_captcha=use_captcha,
         )
         await message.edit(content=None, embed=embed, view=view)
-        await inter.edit_original_response(content="✅ Панель верификации обновлена.")
+        await inter.edit_original_response(content="Панель верификации обновлена.")
 
 
 def setup(bot: commands.Bot):

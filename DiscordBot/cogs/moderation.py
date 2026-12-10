@@ -5,8 +5,8 @@ import disnake
 from disnake.ext import commands
 
 from api import api
-from config import ACCENT_GOLD, COMBAT_RED, GUILD_ONLY, TACTICAL_GREEN, UNIFIED_FOOTER
-from utils import check_moderation_target, send_log
+from config import ACCENT_GOLD, COMBAT_RED, GUILD_ONLY, TACTICAL_GREEN
+from utils import build_log_embed, check_moderation_target, format_user, send_log
 
 
 class Moderation(commands.Cog):
@@ -20,6 +20,7 @@ class Moderation(commands.Cog):
         name="модерация",
         description="Команды модерации",
     )
+    @commands.default_member_permissions(manage_messages=True)
     async def moderation(self, inter: disnake.ApplicationCommandInteraction):
         pass
 
@@ -54,23 +55,20 @@ class Moderation(commands.Cog):
                     self._locked_roles[channel.id] = (target_role.id, previous)
         except disnake.Forbidden:
             await inter.edit_original_response(
-                content="⚠️ У бота недостаточно прав для изменения разрешений этого канала."
+                content="У бота недостаточно прав для изменения разрешений этого канала."
             )
             return
 
         await inter.edit_original_response(
-            content=f"🔒 Отправка сообщений для роли {target_role.mention} в {channel.mention} запрещена."
+            content=f"Отправка сообщений для роли {target_role.mention} в {channel.mention} запрещена."
         )
-        embed = disnake.Embed(
-            title="🔒 Канал заблокирован",
-            description=(
-                f"**Канал:** {channel.mention}\n"
-                f"**Модератор:** {inter.author.mention}"
-            ),
-            color=COMBAT_RED,
-            timestamp=disnake.utils.utcnow(),
+        embed = build_log_embed(inter.guild, "Канал заблокирован", COMBAT_RED)
+        embed.add_field(
+            name="Информация",
+            value=f"**Канал:** {channel.mention}\n**Роль:** {target_role.mention}",
+            inline=False,
         )
-        embed.set_footer(text=UNIFIED_FOOTER)
+        embed.add_field(name="Модератор", value=format_user(inter.author), inline=False)
         await send_log(inter.guild, embed)
 
     @moderation.sub_command(
@@ -102,23 +100,20 @@ class Moderation(commands.Cog):
                 self._locked_roles.pop(channel.id, None)
         except disnake.Forbidden:
             await inter.edit_original_response(
-                content="⚠️ У бота недостаточно прав для изменения разрешений этого канала."
+                content="У бота недостаточно прав для изменения разрешений этого канала."
             )
             return
 
         await inter.edit_original_response(
-            content=f"🔓 Прежнее разрешение на отправку сообщений в {channel.mention} восстановлено."
+            content=f"Прежнее разрешение на отправку сообщений в {channel.mention} восстановлено."
         )
-        embed = disnake.Embed(
-            title="🔓 Блокировка канала снята",
-            description=(
-                f"**Канал:** {channel.mention}\n"
-                f"**Модератор:** {inter.author.mention}"
-            ),
-            color=TACTICAL_GREEN,
-            timestamp=disnake.utils.utcnow(),
+        embed = build_log_embed(inter.guild, "Блокировка канала снята", TACTICAL_GREEN)
+        embed.add_field(
+            name="Информация",
+            value=f"**Канал:** {channel.mention}\n**Роль:** {locked_role.mention}",
+            inline=False,
         )
-        embed.set_footer(text=UNIFIED_FOOTER)
+        embed.add_field(name="Модератор", value=format_user(inter.author), inline=False)
         await send_log(inter.guild, embed)
 
     @moderation.sub_command(
@@ -141,14 +136,14 @@ class Moderation(commands.Cog):
             await inter.channel.edit(slowmode_delay=seconds)
         except disnake.Forbidden:
             await inter.edit_original_response(
-                content="⚠️ У бота недостаточно прав для управления этим каналом."
+                content="У бота недостаточно прав для управления этим каналом."
             )
             return
 
         message = (
-            "⚡ Медленный режим отключён."
+            "Медленный режим отключён."
             if seconds == 0
-            else f"⏳ Медленный режим: **1 сообщение в {seconds} сек.**"
+            else f"Медленный режим: **1 сообщение в {seconds} сек.**"
         )
         await inter.edit_original_response(content=message)
 
@@ -184,24 +179,25 @@ class Moderation(commands.Cog):
                 reason=f"{reason} (Модератор: {inter.author})",
             )
             await inter.edit_original_response(
-                content=f"🔇 {member.mention} отправлен в таймаут на **{minutes} мин.**\nПричина: *{reason}*"
+                content=f"{member.mention} отправлен в таймаут на **{minutes} мин.**\nПричина: *{reason}*"
             )
-            embed = disnake.Embed(
-                title="🔇 Применён таймаут",
-                description=(
-                    f"**Нарушитель:** {member.mention} (`{member.id}`)\n"
-                    f"**Модератор:** {inter.author.mention}\n"
-                    f"**Время:** {minutes} мин.\n"
-                    f"**Причина:** {reason}"
-                ),
-                color=ACCENT_GOLD,
-                timestamp=disnake.utils.utcnow(),
+            embed = build_log_embed(
+                inter.guild,
+                "Выдан таймаут",
+                ACCENT_GOLD,
+                subject_icon_url=member.display_avatar.url,
             )
-            embed.set_footer(text=UNIFIED_FOOTER)
+            embed.add_field(
+                name="Информация",
+                value=f"**Участник:** {format_user(member)}\n**Длительность:** `{minutes} мин.`",
+                inline=False,
+            )
+            embed.add_field(name="Модератор", value=format_user(inter.author), inline=False)
+            embed.add_field(name="Причина", value=reason, inline=False)
             await send_log(inter.guild, embed)
         except disnake.Forbidden:
             await inter.edit_original_response(
-                content="⚠️ У бота недостаточно прав для таймаута этого участника."
+                content="У бота недостаточно прав для таймаута этого участника."
             )
 
     @moderation.sub_command(
@@ -227,23 +223,21 @@ class Moderation(commands.Cog):
         try:
             await member.kick(reason=f"{reason} (Модератор: {inter.author})")
             await inter.edit_original_response(
-                content=f"👢 **{member.display_name}** исключён с сервера.\nПричина: *{reason}*"
+                content=f"**{member.display_name}** исключён с сервера.\nПричина: *{reason}*"
             )
-            embed = disnake.Embed(
-                title="👢 Участник исключён",
-                description=(
-                    f"**Исключён:** {member.mention} (`{member.id}`)\n"
-                    f"**Модератор:** {inter.author.mention}\n"
-                    f"**Причина:** {reason}"
-                ),
-                color=COMBAT_RED,
-                timestamp=disnake.utils.utcnow(),
+            embed = build_log_embed(
+                inter.guild,
+                "Участник исключён",
+                COMBAT_RED,
+                subject_icon_url=member.display_avatar.url,
             )
-            embed.set_footer(text=UNIFIED_FOOTER)
+            embed.add_field(name="Информация", value=f"**Участник:** {format_user(member)}", inline=False)
+            embed.add_field(name="Модератор", value=format_user(inter.author), inline=False)
+            embed.add_field(name="Причина", value=reason, inline=False)
             await send_log(inter.guild, embed)
         except disnake.Forbidden:
             await inter.edit_original_response(
-                content="⚠️ У бота недостаточно прав для исключения этого участника."
+                content="У бота недостаточно прав для исключения этого участника."
             )
 
     @moderation.sub_command(
@@ -272,23 +266,21 @@ class Moderation(commands.Cog):
                 clean_history_duration=86400,
             )
             await inter.edit_original_response(
-                content=f"🔨 **{member.display_name}** заблокирован на сервере.\nПричина: *{reason}*"
+                content=f"**{member.display_name}** заблокирован на сервере.\nПричина: *{reason}*"
             )
-            embed = disnake.Embed(
-                title="🔨 Участник заблокирован",
-                description=(
-                    f"**Заблокирован:** {member.mention} (`{member.id}`)\n"
-                    f"**Модератор:** {inter.author.mention}\n"
-                    f"**Причина:** {reason}"
-                ),
-                color=COMBAT_RED,
-                timestamp=disnake.utils.utcnow(),
+            embed = build_log_embed(
+                inter.guild,
+                "Участник заблокирован",
+                COMBAT_RED,
+                subject_icon_url=member.display_avatar.url,
             )
-            embed.set_footer(text=UNIFIED_FOOTER)
+            embed.add_field(name="Информация", value=f"**Пользователь:** {format_user(member)}", inline=False)
+            embed.add_field(name="Модератор", value=format_user(inter.author), inline=False)
+            embed.add_field(name="Причина", value=reason, inline=False)
             await send_log(inter.guild, embed)
         except disnake.Forbidden:
             await inter.edit_original_response(
-                content="⚠️ У бота недостаточно прав для блокировки этого участника."
+                content="У бота недостаточно прав для блокировки этого участника."
             )
 
     @moderation.sub_command(
@@ -309,7 +301,7 @@ class Moderation(commands.Cog):
         await inter.response.defer(ephemeral=True)
         if not user_id.strip().isdigit():
             await inter.edit_original_response(
-                content="❌ Указан некорректный Discord ID."
+                content="Указан некорректный Discord ID."
             )
             return
 
@@ -319,23 +311,21 @@ class Moderation(commands.Cog):
                 user, reason=f"{reason} (Модератор: {inter.author})"
             )
             await inter.edit_original_response(
-                content=f"🔓 Пользователь **{user.name}** (`{user.id}`) разблокирован."
+                content=f"Пользователь **{user.name}** (`{user.id}`) разблокирован."
             )
-            embed = disnake.Embed(
-                title="🔓 Пользователь разблокирован",
-                description=(
-                    f"**Пользователь:** {user.mention} (`{user.id}`)\n"
-                    f"**Модератор:** {inter.author.mention}\n"
-                    f"**Причина:** {reason}"
-                ),
-                color=TACTICAL_GREEN,
-                timestamp=disnake.utils.utcnow(),
+            embed = build_log_embed(
+                inter.guild,
+                "Участник разблокирован",
+                TACTICAL_GREEN,
+                subject_icon_url=user.display_avatar.url,
             )
-            embed.set_footer(text=UNIFIED_FOOTER)
+            embed.add_field(name="Информация", value=f"**Пользователь:** {format_user(user)}", inline=False)
+            embed.add_field(name="Модератор", value=format_user(inter.author), inline=False)
+            embed.add_field(name="Причина", value=reason, inline=False)
             await send_log(inter.guild, embed)
         except Exception as error:
             await inter.edit_original_response(
-                content=f"❌ Не удалось разблокировать пользователя: {error}"
+                content=f"Не удалось разблокировать пользователя: {error}"
             )
 
     @moderation.sub_command(
@@ -358,7 +348,7 @@ class Moderation(commands.Cog):
                 limit=amount, after=cutoff, oldest_first=False
             )
             embed = disnake.Embed(
-                title="🧹 Очистка чата завершена",
+                title="Очистка чата завершена",
                 description=(
                     f"В канале {inter.channel.mention} удалено сообщений: **{len(deleted)}**.\n"
                     "*Команда обрабатывает сообщения за последние 14 дней.*"
@@ -366,15 +356,14 @@ class Moderation(commands.Cog):
                 color=ACCENT_GOLD,
                 timestamp=disnake.utils.utcnow(),
             )
-            embed.set_footer(text=UNIFIED_FOOTER)
             await inter.edit_original_response(embed=embed)
         except disnake.Forbidden:
             await inter.edit_original_response(
-                content="⚠️ У бота нет прав на чтение истории или удаление сообщений в этом канале."
+                content="У бота нет прав на чтение истории или удаление сообщений в этом канале."
             )
         except disnake.HTTPException as error:
             await inter.edit_original_response(
-                content=f"❌ Ошибка Discord API при очистке сообщений: {error}"
+                content=f"Ошибка Discord API при очистке сообщений: {error}"
             )
 
 

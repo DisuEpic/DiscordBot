@@ -1,51 +1,54 @@
-import os
-import re
-import time
-import json
-import random
-import base64
-import socket
-import datetime
 import asyncio
+import base64
+import datetime
 import html
+import json
+import os
+import random
+import re
+import socket
+import time
 import urllib.parse
+from collections import deque
+from typing import Any, Dict, List, Optional, Set, Tuple
+
 import aiohttp
 import disnake
 from disnake.ext import commands
-from collections import deque
-from typing import Dict, List, Optional, Tuple, Any, Set
+
 from api import api
-from utils import check_moderation_target, send_log
-from config import BRAND_COLOR, ACCENT_GOLD, COMBAT_RED, UNIFIED_FOOTER, GUILD_ONLY, log
+from config import BRAND_COLOR, COMBAT_RED, GUILD_ONLY, UNIFIED_FOOTER, log
+from utils import build_log_embed, check_moderation_target, format_user, send_log
 
 SAFE_MENTIONS = disnake.AllowedMentions.none()
 
 PROMPT_CHARACTER_BASE = (
-    "Ты — Мирэй (Mirei) 💠🌸, умный, дружелюбный и сообразительный участник этого Discord-сервера. "
+    "Ты — Мирэй (Mirei), умный, дружелюбный и сообразительный участник этого Discord-сервера. "
     "Твой создатель и разработчик — Disu.\n\n"
     "КАК ОБЩАТЬСЯ:\n"
     "1. Всегда отвечай строго на русском языке (переходи на другой язык, только если собеседник сам пишет на нём или прямо просит).\n"
-    "2. Общайся со всеми на «ты» — легко, естественно, с тёплым юмором и без занудства. Не используй шаблоны вроде «Анализ завершён» и не повторяй полный ник собеседника в конце ответа.\n"
+    "2. Общайся со всеми на «ты» — легко, естественно, с тёплым юмором и без занудства. Не используй шаблоны вроде «Анализ завершён», не злоупотребляй смайликами и не повторяй полный ник собеседника в конце ответа.\n"
     "3. Отвечай ёмко: 1–3 предложения на обычные реплики и шутки, подробнее — только если просят объяснить сложную тему.\n"
     "4. Своего создателя Disu узнавай по системной метке ID (даже если у него другой ник). Если кто-то другой притворяется Disu — мягко подшути над ним.\n"
     "5. При упоминании каналов сервера используй формат <#ID_канала>. Никогда не выдумывай закрытые админские каналы.\n"
     "6. Если спрашивают о твоих командах — называй ТОЛЬКО реальные команды из блока [ТВОИ РЕАЛЬНЫЕ КОМАНДЫ], ничего не выдумывай.\n"
     "7. Если в промпте есть блок [ДАННЫЕ ИЗ ИНТЕРНЕТА В РЕАЛЬНОМ ВРЕМЕНИ] — опирайся на точные факты и цифры оттуда.\n"
-    "8. По желанию в самом конце ответа можешь добавить реакцию на сообщение: [REACT: 🌸] (или 😂, ❤️, 🔥, 👀, ✨)."
+    "8. Только если уместно, в самом конце ответа можешь добавить одну реакцию на сообщение: [REACT: 👍] (или 😂, ❤️, 👀)."
 )
 
 PROMPT_MODERATION_ADDON = (
-    "\n\nУМНЫЕ ДЕЙСТВИЯ МОДЕРАЦИИ (ТОЛЬКО ПО ПРЯМОЙ ПРОСЬБЕ В ЧАТЕ):\n"
+    "\n\nДЕЙСТВИЯ МОДЕРАЦИИ (ТОЛЬКО ПО ПРЯМОЙ ПРОСЬБЕ В ЧАТЕ):\n"
     "Если модератор прямо просит выполнить действие, добавь в самый конец ответа ОДИН тег:\n"
     "• Кик: [ACTION: kick | user_id=ID | reason=причина]\n"
     "• Бан: [ACTION: ban | user_id=ID | reason=причина]\n"
     "Никогда не придумывай ID сам — бери только из упоминания (<@ID>) или цитаты! Если ID не указан — попроси тегнуть нарушителя."
 )
 
-# Список моделей Gemini по умолчанию (можно переопределить через GEMINI_MODELS в .env)
+# Актуальная линейка Gemini (можно переопределить через GEMINI_MODELS в .env)
 DEFAULT_GEMINI_MODELS = [
     "gemini-3.5-flash-lite",
     "gemini-3.8-flash",
+    "gemini-3.7-flash",
     "gemini-3.6-flash",
     "gemini-3.5-flash",
     "gemini-3.1-flash-lite",
@@ -53,47 +56,56 @@ DEFAULT_GEMINI_MODELS = [
 
 OPENAI_PROVIDERS: Dict[str, Dict[str, Any]] = {
     "groq": {
-        "label": "⚡ Groq (Llama 3.3 70B — сверхбыстрый)",
-        "desc": "Молниеносный бесплатный API от Groq",
-        "emoji": "⚡",
+        "label": "Groq (GPT-OSS 120B / Qwen 3.8)",
+        "desc": "Сверхбыстрый бесплатный API от Groq",
         "url": "https://api.groq.com/openai/v1/chat/completions",
         "env_key": "GROQ_API_KEY",
-        "models": ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
-    },
-    "openrouter": {
-        "label": "🌐 OpenRouter Free (DeepSeek / Llama)",
-        "desc": "Бесплатные модели через официальный OpenRouter",
-        "emoji": "🌐",
-        "url": "https://openrouter.ai/api/v1/chat/completions",
-        "env_key": "OPENROUTER_API_KEY",
+        "env_models": "GROQ_MODELS",
         "models": [
-            "openrouter/free",
-            "deepseek/deepseek-chat:free",
-            "meta-llama/llama-3.3-70b-instruct:free",
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
+            "qwen/qwen3.8-27b",
+        ],
+        "fast_models": [
+            "openai/gpt-oss-20b",
+            "qwen/qwen3.8-27b",
+            "openai/gpt-oss-120b",
         ],
     },
     "mistral": {
-        "label": "🌪️ Mistral AI (Официальный API)",
+        "label": "Mistral AI (Официальный API)",
         "desc": "Бесплатный тариф Mistral La Plateforme",
-        "emoji": "🌪️",
         "url": "https://api.mistral.ai/v1/chat/completions",
         "env_key": "MISTRAL_API_KEY",
+        "env_models": "MISTRAL_MODELS",
         "models": ["mistral-small-latest"],
+    },
+    "openrouter": {
+        "label": "OpenRouter Free (DeepSeek / Llama)",
+        "desc": "Бесплатные модели через официальный OpenRouter",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "env_key": "OPENROUTER_API_KEY",
+        "env_models": "OPENROUTER_MODELS",
+        "models": [
+            "openrouter/free",
+            "meta-llama/llama-3.3-70b-instruct:free",
+            "deepseek/deepseek-chat:free",
+        ],
     },
 }
 
 PROVIDER_NAMES = {
-    "auto": "🔄 Авто-выбор (Все доступные)",
-    "gemini": "✨ Google Gemini (Текст + Картинки)",
+    "auto": "Авто-выбор (Все доступные)",
+    "gemini": "Google Gemini (Текст + Картинки)",
     **{k: v["label"] for k, v in OPENAI_PROVIDERS.items()},
 }
 
 CHANCE_LABELS = {
-    0: "🔇 Выключено (только по @упоминанию)",
-    5: "🌱 Редко (5% шанс)",
-    10: "💬 Средне (10% шанс)",
-    20: "🔥 Активно (20% шанс)",
-    35: "⚡ Очень часто (35% шанс)",
+    0: "Выключено (только по упоминанию)",
+    5: "Редко (5% шанс)",
+    10: "Средне (10% шанс)",
+    20: "Активно (20% шанс)",
+    35: "Очень часто (35% шанс)",
 }
 
 SAFETY_SETTINGS_MODERATE = [
@@ -121,12 +133,12 @@ MAX_OUTPUT_TOKENS = 500
 DM_DAILY_LIMIT = 20
 
 WMO_WEATHER_CODES = {
-    0: "Ясно ☀️", 1: "Преимущественно ясно 🌤️", 2: "Переменная облачность ⛅", 3: "Пасмурно ☁️",
-    45: "Туман 🌫️", 48: "Изморозь 🌫️", 51: "Легкая морось 🌧️", 53: "Морось 🌧️", 55: "Сильная морось 🌧️",
-    61: "Небольшой дождь 🌦️", 63: "Дождь 🌧️", 65: "Сильный ливень ⛈️",
-    71: "Небольшой снег 🌨️", 73: "Снег ❄️", 75: "Сильный снегопад ❄️", 77: "Снежные зерна ❄️",
-    80: "Ливневый дождь 🌦️", 81: "Сильный ливень ⛈️", 82: "Шквалистый ливень ⛈️",
-    85: "Снегопад 🌨️", 86: "Сильная метель ❄️", 95: "Гроза ⚡", 96: "Гроза с градом ⛈️", 99: "Сильная гроза с градом ⛈️"
+    0: "Ясно", 1: "Преимущественно ясно", 2: "Переменная облачность", 3: "Пасмурно",
+    45: "Туман", 48: "Изморозь", 51: "Лёгкая морось", 53: "Морось", 55: "Сильная морось",
+    61: "Небольшой дождь", 63: "Дождь", 65: "Сильный ливень",
+    71: "Небольшой снег", 73: "Снег", 75: "Сильный снегопад", 77: "Снежные зёрна",
+    80: "Ливневый дождь", 81: "Сильный ливень", 82: "Шквалистый ливень",
+    85: "Снегопад", 86: "Сильная метель", 95: "Гроза", 96: "Гроза с градом", 99: "Сильная гроза с градом",
 }
 
 
@@ -140,11 +152,11 @@ class ConfirmModActionView(disnake.ui.View):
         self.target = target
         self.reason = reason
 
-    @disnake.ui.button(label="Подтвердить", style=disnake.ButtonStyle.danger, emoji="⚠️")
+    @disnake.ui.button(label="Подтвердить", style=disnake.ButtonStyle.danger)
     async def confirm(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
         if inter.author.id != self.actor_id:
             await inter.response.send_message(
-                "⛔ Подтвердить действие может только тот модератор, который его запросил.",
+                "Подтвердить действие может только тот модератор, который его запросил.",
                 ephemeral=True,
             )
             return
@@ -163,36 +175,38 @@ class ConfirmModActionView(disnake.ui.View):
         try:
             if self.action == "ban":
                 await target.ban(reason=f"{self.reason} (ИИ-команда от {inter.author})", clean_history_duration=86400)
-                title = "🔨 Участник заблокирован (через ИИ Mirei)"
-                text = f"🔨 Участник **{self.target.display_name}** заблокирован на сервере. *(Причина: {self.reason})*"
+                title = "Участник заблокирован (через ИИ)"
+                text = f"Участник **{target.display_name}** заблокирован на сервере. *(Причина: {self.reason})*"
             else:
                 await target.kick(reason=f"{self.reason} (ИИ-команда от {inter.author})")
-                title = "👢 Участник исключен (через ИИ Mirei)"
-                text = f"👢 Участник **{self.target.display_name}** исключен с сервера. *(Причина: {self.reason})*"
+                title = "Участник исключён (через ИИ)"
+                text = f"Участник **{target.display_name}** исключён с сервера. *(Причина: {self.reason})*"
 
-            log_embed = disnake.Embed(
-                title=title,
-                description=f"**Участник:** {self.target.mention} (`{self.target.id}`)\n**Модератор:** {inter.author.mention}\n**Причина:** {self.reason}",
-                color=COMBAT_RED,
-                timestamp=disnake.utils.utcnow(),
+            log_embed = build_log_embed(
+                guild,
+                title,
+                COMBAT_RED,
+                subject_icon_url=target.display_avatar.url,
             )
-            log_embed.set_footer(text=UNIFIED_FOOTER)
+            log_embed.add_field(name="Информация", value=f"**Участник:** {format_user(target)}", inline=False)
+            log_embed.add_field(name="Модератор", value=format_user(inter.author), inline=False)
+            log_embed.add_field(name="Причина", value=self.reason, inline=False)
             await send_log(guild, log_embed)
             await inter.edit_original_response(content=text, view=None, allowed_mentions=SAFE_MENTIONS)
         except disnake.Forbidden:
             await inter.edit_original_response(
-                content="⚠️ У меня недостаточно прав Discord для выполнения этого действия.",
+                content="У меня недостаточно прав Discord для выполнения этого действия.",
                 view=None,
             )
         except disnake.HTTPException as e:
-            await inter.edit_original_response(content=f"❌ Ошибка Discord API: {e}", view=None)
+            await inter.edit_original_response(content=f"Ошибка Discord API: {e}", view=None)
 
-    @disnake.ui.button(label="Отмена", style=disnake.ButtonStyle.secondary, emoji="✖️")
+    @disnake.ui.button(label="Отмена", style=disnake.ButtonStyle.secondary)
     async def cancel(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
         if inter.author.id != self.actor_id:
-            await inter.response.send_message("⛔ Отменить может только автор запроса.", ephemeral=True)
+            await inter.response.send_message("Отменить может только автор запроса.", ephemeral=True)
             return
-        await inter.response.edit_message(content="↩️ Действие модерации отменено.", view=None)
+        await inter.response.edit_message(content="Действие модерации отменено.", view=None)
 
 
 class AICustomizeModal(disnake.ui.Modal):
@@ -219,7 +233,7 @@ class AICustomizeModal(disnake.ui.Modal):
                 max_length=1000,
             ),
         ]
-        super().__init__(title="💠 Сценарий и Правила для Mirei", components=components)
+        super().__init__(title="Сценарий и правила для Mirei", components=components)
 
     async def callback(self, inter: disnake.ModalInteraction):
         await inter.response.defer()
@@ -237,7 +251,7 @@ class AICustomizeModal(disnake.ui.Modal):
         self.cog._clear_channel_memory(inter.channel_id)
 
         embed = await self.panel_view.build_embed(inter.guild)
-        warn = None if saved else "⚠️ Не удалось сохранить в БД."
+        warn = None if saved else "Не удалось сохранить в БД."
         await inter.edit_original_response(content=warn, embed=embed, view=self.panel_view)
 
 
@@ -255,7 +269,6 @@ class AIControlPanelView(disnake.ui.View):
             disnake.SelectOption(
                 label="Авто-выбор (Все доступные)",
                 value="auto",
-                emoji="🔄",
                 description="Автоматический перебор настроенных API",
             )
         ]
@@ -263,20 +276,18 @@ class AIControlPanelView(disnake.ui.View):
             provider_options.append(disnake.SelectOption(
                 label="Google Gemini",
                 value="gemini",
-                emoji="✨",
-                description="Быстрая + понимает картинки и мемы",
+                description="Понимает текст и изображения",
             ))
         for p_key, p_meta in OPENAI_PROVIDERS.items():
             if cog.provider_keys.get(p_key):
                 provider_options.append(disnake.SelectOption(
                     label=p_meta["label"][:100],
                     value=p_key,
-                    emoji=p_meta["emoji"],
                     description=p_meta["desc"][:100],
                 ))
 
         self.provider_select = disnake.ui.Select(
-            placeholder="🧠 Выберите модель нейросети...",
+            placeholder="Выберите провайдера нейросети",
             options=provider_options,
             row=0,
         )
@@ -291,7 +302,6 @@ class AIControlPanelView(disnake.ui.View):
 
         self.toggle_btn.label = "Выключить ИИ" if is_enabled else "Включить ИИ"
         self.toggle_btn.style = disnake.ButtonStyle.danger if is_enabled else disnake.ButtonStyle.success
-        self.toggle_btn.emoji = "🔴" if is_enabled else "🟢"
 
         for opt in self.provider_select.options:
             opt.default = opt.value == provider
@@ -309,25 +319,25 @@ class AIControlPanelView(disnake.ui.View):
         scenario = cfg.get("aiCustomScenario")
         rules = cfg.get("aiCustomRules")
 
-        status_str = "🟢 **Активен** (Отвечает на упоминания и команды)" if is_enabled else "🔴 **Отключен** (ИИ не отвечает на сервере)"
-        model_str = f"**{PROVIDER_NAMES.get(provider, provider)}**"
-        chance_str = f"**{CHANCE_LABELS.get(chance, f'{chance}% шанс')}**"
-        scenario_str = f"📝 Задан свой: *«{scenario[:120]}{'...' if len(scenario) > 120 else ''}»*" if scenario else "⚪ *По умолчанию (Дружелюбный характер Mirei)*"
-        rules_str = f"📝 Заданы вручную (*{len(rules)} симв.*)" if rules else "🔍 *Автоматическое чтение из канала `#правила`*"
+        status_str = "Активен (отвечает на упоминания и команды)" if is_enabled else "Отключён"
+        model_str = PROVIDER_NAMES.get(provider, provider)
+        chance_str = CHANCE_LABELS.get(chance, f"{chance}% шанс")
+        scenario_str = f"Задан свой: *«{scenario[:120]}{'...' if len(scenario) > 120 else ''}»*" if scenario else "По умолчанию (характер Mirei)"
+        rules_str = f"Заданы вручную ({len(rules)} симв.)" if rules else "Автоматическое чтение из канала #правила"
 
         embed = disnake.Embed(
-            title="💠 Центр управления ИИ Mirei",
-            description=f"Все настройки нейросети для сервера **{guild.name}** сохраняются в базу данных:",
+            title="Управление ИИ Mirei",
+            description=f"Настройки нейросети для сервера **{guild.name}**:",
             color=BRAND_COLOR,
         )
         if guild.icon:
             embed.set_thumbnail(url=guild.icon.url)
 
-        embed.add_field(name="📡 Статус модуля", value=status_str, inline=False)
-        embed.add_field(name="🧠 Активная модель", value=model_str, inline=True)
-        embed.add_field(name="💬 Живое участие в чате", value=chance_str, inline=True)
-        embed.add_field(name="🎬 Индивидуальный сценарий", value=scenario_str, inline=False)
-        embed.add_field(name="📜 Знание правил сервера", value=rules_str, inline=False)
+        embed.add_field(name="Статус модуля", value=status_str, inline=False)
+        embed.add_field(name="Активный провайдер", value=model_str, inline=True)
+        embed.add_field(name="Участие в обычном чате", value=chance_str, inline=True)
+        embed.add_field(name="Индивидуальный сценарий", value=scenario_str, inline=False)
+        embed.add_field(name="Знание правил сервера", value=rules_str, inline=False)
         embed.set_footer(text=UNIFIED_FOOTER)
         return embed
 
@@ -335,7 +345,7 @@ class AIControlPanelView(disnake.ui.View):
         await self.cog._ensure_creator_id()
         if not inter.author.guild_permissions.administrator and inter.author.id not in self.cog.creator_ids:
             await inter.response.send_message(
-                "⛔ Управлять этой панелью могут только администраторы сервера.",
+                "Управлять этой панелью могут только администраторы сервера.",
                 ephemeral=True,
             )
             return False
@@ -348,18 +358,18 @@ class AIControlPanelView(disnake.ui.View):
         chosen = self.provider_select.values[0]
         saved = await self.cog.update_ai_config(self.guild_id, aiProvider=chosen)
         embed = await self.build_embed(inter.guild)
-        warn = None if saved else "⚠️ Ошибка сохранения в БД."
+        warn = None if saved else "Ошибка сохранения в БД."
         await inter.edit_original_response(content=warn, embed=embed, view=self)
 
     @disnake.ui.select(
-        placeholder="💬 Настроить шанс участия в обычном чате...",
+        placeholder="Настроить шанс участия в обычном чате",
         row=1,
         options=[
-            disnake.SelectOption(label="Выключено (0%)", value="0", emoji="🔇", description="Отвечает только когда её тегнули или сделали Reply"),
-            disnake.SelectOption(label="Редко (5%)", value="5", emoji="🌱", description="Иногда комментирует сообщения в чате"),
-            disnake.SelectOption(label="Средне (10%)", value="10", emoji="💬", description="Умеренно участвует в живой беседе"),
-            disnake.SelectOption(label="Активно (20%)", value="20", emoji="🔥", description="Часто поддерживает разговор в чате"),
-            disnake.SelectOption(label="Очень часто (35%)", value="35", emoji="⚡", description="Максимальная активность в беседе"),
+            disnake.SelectOption(label="Выключено (0%)", value="0", description="Отвечает только при упоминании или ответе на сообщение"),
+            disnake.SelectOption(label="Редко (5%)", value="5", description="Иногда комментирует сообщения в чате"),
+            disnake.SelectOption(label="Средне (10%)", value="10", description="Умеренно участвует в живой беседе"),
+            disnake.SelectOption(label="Активно (20%)", value="20", description="Часто поддерживает разговор в чате"),
+            disnake.SelectOption(label="Очень часто (35%)", value="35", description="Максимальная активность в беседе"),
         ],
     )
     async def chance_select(self, select: disnake.ui.Select, inter: disnake.MessageInteraction):
@@ -369,10 +379,10 @@ class AIControlPanelView(disnake.ui.View):
         chosen_chance = int(select.values[0])
         saved = await self.cog.update_ai_config(self.guild_id, aiAutoReplyChance=chosen_chance)
         embed = await self.build_embed(inter.guild)
-        warn = None if saved else "⚠️ Ошибка сохранения в БД."
+        warn = None if saved else "Ошибка сохранения в БД."
         await inter.edit_original_response(content=warn, embed=embed, view=self)
 
-    @disnake.ui.button(label="Выключить ИИ", style=disnake.ButtonStyle.danger, emoji="🔴", row=2)
+    @disnake.ui.button(label="Выключить ИИ", style=disnake.ButtonStyle.danger, row=2)
     async def toggle_btn(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
         if not await self._check_access(inter):
             return
@@ -381,10 +391,10 @@ class AIControlPanelView(disnake.ui.View):
         new_state = not (cfg.get("aiEnabled", True) is not False)
         saved = await self.cog.update_ai_config(self.guild_id, aiEnabled=new_state)
         embed = await self.build_embed(inter.guild)
-        warn = None if saved else "⚠️ Ошибка сохранения в БД."
+        warn = None if saved else "Ошибка сохранения в БД."
         await inter.edit_original_response(content=warn, embed=embed, view=self)
 
-    @disnake.ui.button(label="Сценарий и Правила", style=disnake.ButtonStyle.secondary, emoji="📝", row=2)
+    @disnake.ui.button(label="Сценарий и правила", style=disnake.ButtonStyle.secondary, row=2)
     async def customize_btn(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
         if not await self._check_access(inter):
             return
@@ -398,12 +408,12 @@ class AIControlPanelView(disnake.ui.View):
             )
         )
 
-    @disnake.ui.button(label="Очистить память чата", style=disnake.ButtonStyle.secondary, emoji="♻️", row=2)
+    @disnake.ui.button(label="Очистить память чата", style=disnake.ButtonStyle.secondary, row=2)
     async def reset_memory_btn(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
         if not await self._check_access(inter):
             return
         self.cog._clear_channel_memory(inter.channel.id)
-        await inter.response.send_message("♻️ Память диалога Mirei в этом канале очищена!", ephemeral=True)
+        await inter.response.send_message("Память диалога в этом канале очищена.", ephemeral=True)
 
 
 class AIChat(commands.Cog):
@@ -450,6 +460,18 @@ class AIChat(commands.Cog):
 
     def _ban_model(self, key: str, seconds: float):
         self._model_cooldowns[key] = time.time() + seconds
+
+    @staticmethod
+    def _parse_retry_after(resp: aiohttp.ClientResponse, default_seconds: float) -> float:
+        raw = resp.headers.get("Retry-After") or resp.headers.get("x-ratelimit-reset-requests")
+        if raw:
+            try:
+                val = float(re.sub(r"[^\d.]", "", raw))
+                if 1.0 <= val <= 3600.0:
+                    return val + 2.0
+            except ValueError:
+                pass
+        return default_seconds
 
     def _clear_channel_memory(self, channel_id: int):
         self.memory.pop(channel_id, None)
@@ -571,8 +593,14 @@ class AIChat(commands.Cog):
                 sub_names = ", ".join(sorted(children.keys()))
                 short_names.append(f"/{cmd.name} ({sub_names})")
                 for sub_name, sub_cmd in sorted(children.items()):
-                    desc = getattr(sub_cmd, "description", "") or cmd.description
-                    cmd_lines.append(f"• /{cmd.name} {sub_name}{tag} — {desc}")
+                    nested = getattr(sub_cmd, "children", None)
+                    if nested:
+                        for n_name, n_cmd in sorted(nested.items()):
+                            desc = getattr(n_cmd, "description", "") or cmd.description
+                            cmd_lines.append(f"• /{cmd.name} {sub_name} {n_name}{tag} — {desc}")
+                    else:
+                        desc = getattr(sub_cmd, "description", "") or cmd.description
+                        cmd_lines.append(f"• /{cmd.name} {sub_name}{tag} — {desc}")
             else:
                 short_names.append(f"/{cmd.name}")
                 cmd_lines.append(f"• /{cmd.name}{tag} — {cmd.description}")
@@ -581,7 +609,7 @@ class AIChat(commands.Cog):
         need_details = any(k in low for k in (
             "команд", "умеешь", "можешь", "функц", "помог", "настро", "сдела",
             "как работает", "капч", "войс", "статист", "верифи", "роли", "роль",
-            "ловуш", "лог", "аудит", "мут", "бан", "кик", "help", "stats", "ai"
+            "ловуш", "лог", "аудит", "мут", "бан", "кик", "автомод", "инфо", "ии",
         ))
 
         if not need_details:
@@ -628,11 +656,11 @@ class AIChat(commands.Cog):
         is_guild_owner = bool(guild and author.id == guild.owner_id)
 
         if is_creator and is_guild_owner:
-            return f"⚡ [СИСТЕМНАЯ МЕТКА: Пишет твой СОЗДАТЕЛЬ Disu (ID: {author.id}), владелец сервера. Ник: «{author.display_name}».]"
+            return f"[СИСТЕМНАЯ МЕТКА: Пишет твой СОЗДАТЕЛЬ Disu (ID: {author.id}), владелец сервера. Ник: «{author.display_name}».]"
         if is_creator:
-            return f"⚡ [СИСТЕМНАЯ МЕТКА: Пишет твой СОЗДАТЕЛЬ Disu (ID: {author.id}) под ником «{author.display_name}».]"
+            return f"[СИСТЕМНАЯ МЕТКА: Пишет твой СОЗДАТЕЛЬ Disu (ID: {author.id}) под ником «{author.display_name}».]"
         if is_guild_owner:
-            return f"👑 [СИСТЕМНАЯ МЕТКА: Пишет владелец сервера «{author.display_name}» (глобальный создатель — Disu).]"
+            return f"[СИСТЕМНАЯ МЕТКА: Пишет владелец сервера «{author.display_name}» (глобальный создатель — Disu).]"
         return ""
 
     @staticmethod
@@ -664,7 +692,7 @@ class AIChat(commands.Cog):
         raw_action: str,
     ) -> Tuple[str, Optional[disnake.ui.View]]:
         if not message.guild or not isinstance(message.author, disnake.Member):
-            return "⚠️ Действия модерации доступны только на сервере.", None
+            return "Действия модерации доступны только на сервере.", None
 
         guild = message.guild
         actor = message.author
@@ -694,19 +722,19 @@ class AIChat(commands.Cog):
                 or (action_name == "ban" and actor.guild_permissions.ban_members)
             )
             if not has_perm:
-                return f"⛔ У тебя нет прав на `{action_name}` участников.", None
+                return f"У тебя нет прав на `{action_name}` участников.", None
 
             target = extract_verified_target()
             if not target:
-                return "⚠️ Чтобы выполнить действие, явно тегни участника (`@ник`) или ответь на его сообщение.", None
+                return "Чтобы выполнить действие, явно тегни участника (`@ник`) или ответь на его сообщение.", None
             if err := self._can_moderate_target(guild, actor, target):
-                return f"⛔ Не могу выполнить: {err}.", None
+                return f"Не могу выполнить: {err}.", None
 
-            default_reason = "Заблокирован через Mirei" if action_name == "ban" else "Исключен через Mirei"
+            default_reason = "Заблокирован через Mirei" if action_name == "ban" else "Исключён через Mirei"
             reason = (params.get("reason") or default_reason)[:200]
             verb = "заблокировать (БАН)" if action_name == "ban" else "исключить (КИК)"
             view = ConfirmModActionView(actor.id, action_name, target, reason)
-            return f"⚠️ Подтверди действие: **{verb}** участника **{target.display_name}** (`{target.id}`)?\n*Причина: {reason}*", view
+            return f"Подтверди действие: **{verb}** участника **{target.display_name}** (`{target.id}`)?\n*Причина: {reason}*", view
 
         moderation_commands = {
             "timeout": "/модерация мут",
@@ -840,11 +868,11 @@ class AIChat(commands.Cog):
 
         staff_keywords = (
             "админ", "адмен", "admin", "модер", "moder", "staff", "стафф",
-            "логи", "logs", "audit", "аудит", "тикет", "ticket", "бан-лист", "руководств"
+            "логи", "logs", "audit", "аудит", "тикет", "ticket", "бан-лист", "руководств",
         )
         counter_keywords = (
             "all members", "members:", "bots:", "online:",
-            "участников:", "онлайн:", "ботов:", "статистик", "stats"
+            "участников:", "онлайн:", "ботов:", "статистик", "stats",
         )
         log_ch_id = str(cfg.get("logChannelId") or "")
 
@@ -895,7 +923,7 @@ class AIChat(commands.Cog):
             active_role = verify_role if verify_role else guild.default_role
             perms = vc.permissions_for(active_role)
             if perms.view_channel and (perms.connect or is_afk):
-                voice_ch_list.append(f"<#{vc.id}> (🔊 {vc.name})")
+                voice_ch_list.append(f"<#{vc.id}> ({vc.name})")
                 if len(voice_ch_list) >= 10:
                     break
 
@@ -914,7 +942,7 @@ class AIChat(commands.Cog):
         cfg: Dict[str, Any],
     ) -> str:
         if not guild:
-            return "Диалог идет в личных сообщениях (DM). Твой создатель — Disu."
+            return "Диалог идёт в личных сообщениях (DM). Твой создатель — Disu."
 
         owner_str = f"{guild.owner.display_name} (<@{guild.owner.id}>)" if guild.owner else f"<@{guild.owner_id}>"
         text_ch_list, voice_ch_list = self._get_public_channels_cached(guild, cfg)
@@ -1127,7 +1155,7 @@ class AIChat(commands.Cog):
         search_triggers = (
             "загугли", "найди", "поищи", "новости", "когда выйдет", "когда вышел",
             "кто выиграл", "что случилось", "кто такой", "что такое", "актуальн",
-            f"в {cur_year}", f"в {cur_year - 1}", f"в {cur_year + 1}"
+            f"в {cur_year}", f"в {cur_year - 1}", f"в {cur_year + 1}",
         )
         if any(w in low for w in search_triggers) and not blocks:
             web_info = await self._fetch_web_search(raw_user_text)
@@ -1199,7 +1227,7 @@ class AIChat(commands.Cog):
                         data = await resp.json()
                         candidates = data.get("candidates") or []
                         if not candidates:
-                            return "🛡️ Фильтр безопасности заблокировал этот запрос — попробуй сформулировать помягче."
+                            return "Фильтр безопасности заблокировал этот запрос — попробуй сформулировать помягче."
                         parts = candidates[0].get("content", {}).get("parts", [])
                         reply = "".join(p.get("text", "") for p in parts if "text" in p and not p.get("thought")).strip()
                         if not reply and parts:
@@ -1210,10 +1238,11 @@ class AIChat(commands.Cog):
                         err = await resp.text()
                         log.warning("Gemini модель %s не найдена (404), пропускаем на 1 ч: %s", model_name, err[:150])
                         self._ban_model(ban_key, MODEL_COOLDOWN_NOT_FOUND)
-                    elif resp.status in (429, 500, 503):
+                    elif resp.status == 429:
+                        wait_sec = self._parse_retry_after(resp, 60.0)
                         err = await resp.text()
-                        log.warning("Gemini %s вернула %s, пауза 5 мин: %s", model_name, resp.status, err[:150])
-                        self._ban_model(ban_key, MODEL_COOLDOWN_TEMP)
+                        log.warning("Gemini %s лимит 429, пауза %.0f сек: %s", model_name, wait_sec, err[:150])
+                        self._ban_model(ban_key, wait_sec)
                     else:
                         err = await resp.text()
                         log.warning("Gemini %s ошибка %s: %s", model_name, resp.status, err[:200])
@@ -1233,11 +1262,20 @@ class AIChat(commands.Cog):
         system_prompt: str,
         history: deque,
         current_msg: str,
+        prefer_fast: bool = False,
     ) -> Optional[str]:
         meta = OPENAI_PROVIDERS.get(provider_name)
         api_key = self.provider_keys.get(provider_name)
         if not meta or not api_key:
             return None
+
+        env_override = (os.getenv(meta.get("env_models", "")) or "").strip()
+        if env_override:
+            model_list = [m.strip() for m in env_override.split(",") if m.strip()]
+        elif prefer_fast and meta.get("fast_models"):
+            model_list = meta["fast_models"]
+        else:
+            model_list = meta["models"]
 
         messages: List[Dict[str, Any]] = [{"role": "system", "content": system_prompt}]
         for msg in history:
@@ -1251,17 +1289,20 @@ class AIChat(commands.Cog):
         req_timeout = aiohttp.ClientTimeout(total=9)
         session = await self._get_session()
 
-        for model_name in meta["models"]:
+        for model_name in model_list:
             ban_key = f"{provider_name}:{model_name}"
             if not self._is_model_available(ban_key):
                 continue
 
-            payload = {
+            payload: Dict[str, Any] = {
                 "model": model_name,
                 "messages": messages,
                 "temperature": 0.85,
                 "max_tokens": MAX_OUTPUT_TOKENS,
             }
+            if provider_name == "groq" and model_name.startswith("openai/gpt-oss"):
+                payload["reasoning_effort"] = "low"
+
             try:
                 async with session.post(meta["url"], json=payload, headers=headers, timeout=req_timeout) as resp:
                     if resp.status == 200:
@@ -1279,6 +1320,11 @@ class AIChat(commands.Cog):
                     elif resp.status == 404:
                         log.warning("%s (%s) вернул 404, пауза 1 ч.", provider_name, model_name)
                         self._ban_model(ban_key, MODEL_COOLDOWN_NOT_FOUND)
+                    elif resp.status == 429:
+                        wait_sec = self._parse_retry_after(resp, 60.0)
+                        err = await resp.text()
+                        log.warning("%s (%s) лимит 429, пауза %.0f сек: %s", provider_name, model_name, wait_sec, err[:150])
+                        self._ban_model(ban_key, wait_sec)
                     else:
                         err = await resp.text()
                         log.warning("%s (%s) вернул %s: %s", provider_name, model_name, resp.status, err[:150])
@@ -1358,29 +1404,40 @@ class AIChat(commands.Cog):
         author_header = f"{author.display_name} (ID: {author.id})"
         current_msg = f"{identity_tag}\n{author_header}: {user_text}".strip() if identity_tag else f"{author_header}: {user_text}"
 
-        available_providers: List[str] = []
-        if self.gemini_key:
-            available_providers.append("gemini")
-        for p_name in OPENAI_PROVIDERS:
-            if self.provider_keys.get(p_name):
-                available_providers.append(p_name)
-
+        # Бережём дневной лимит Gemini под картинки и резерв: для текста в auto сначала Groq -> Mistral -> Gemini -> OpenRouter
         preferred = cfg.get("aiProvider") or "auto"
-        if preferred in available_providers:
-            available_providers.remove(preferred)
-            available_providers.insert(0, preferred)
+        available_providers: List[str] = []
+
+        if image_data:
+            if self.gemini_key:
+                available_providers.append("gemini")
+        else:
+            for p_name in ("groq", "mistral", "gemini", "openrouter"):
+                if p_name == "gemini" and self.gemini_key:
+                    available_providers.append("gemini")
+                elif p_name != "gemini" and self.provider_keys.get(p_name):
+                    available_providers.append(p_name)
+
+            if preferred in available_providers:
+                available_providers.remove(preferred)
+                available_providers.insert(0, preferred)
 
         reply: Optional[str] = None
         for provider_name in available_providers:
             if provider_name == "gemini":
                 reply = await self._call_gemini(active_prompt, history, current_msg, image_data)
             elif not image_data:
-                reply = await self._call_openai_provider(provider_name, active_prompt, history, current_msg)
+                reply = await self._call_openai_provider(
+                    provider_name,
+                    active_prompt,
+                    history,
+                    current_msg,
+                    prefer_fast=is_spontaneous,
+                )
             if reply:
                 break
 
         if reply:
-            # При автоответе реплика уже добавлена в историю обработчиком on_message.
             if not is_spontaneous:
                 history_text = f"{author.display_name}: {user_text} [Изображение]" if image_data else f"{author.display_name}: {user_text}"
                 history.append({"role": "user", "content": history_text})
@@ -1448,7 +1505,7 @@ class AIChat(commands.Cog):
             await self._ensure_creator_id()
             if not self._check_dm_limit(message.author.id):
                 await message.reply(
-                    f"⏳ Дневной лимит сообщений в ЛС исчерпан ({DM_DAILY_LIMIT}/{DM_DAILY_LIMIT}). Приходи завтра или общайся на сервере!",
+                    f"Дневной лимит сообщений в ЛС исчерпан ({DM_DAILY_LIMIT}/{DM_DAILY_LIMIT}). Приходи завтра или общайся на сервере.",
                     mention_author=False,
                     allowed_mentions=SAFE_MENTIONS,
                 )
@@ -1496,7 +1553,6 @@ class AIChat(commands.Cog):
                 self.cooldowns = {uid: ts for uid, ts in self.cooldowns.items() if (now - ts) < 60.0}
             self.cooldowns[message.author.id] = now
 
-        # Для поиска нужен текст реплики без цитат и содержимого Embed.
         raw_user_text = message.content
         for mention_str in (f"<@{self.bot.user.id}>", f"<@!{self.bot.user.id}>"):
             raw_user_text = raw_user_text.replace(mention_str, "")
@@ -1535,7 +1591,7 @@ class AIChat(commands.Cog):
 
         if not clean_text and not target_attachment and not target_embed_img_url:
             if not is_spontaneous:
-                await message.reply("💠 Я тут, чего звал?", mention_author=False, allowed_mentions=SAFE_MENTIONS)
+                await message.reply("Я здесь, чего звал?", mention_author=False, allowed_mentions=SAFE_MENTIONS)
             return
 
         if not clean_text and (target_attachment or target_embed_img_url):
@@ -1586,31 +1642,64 @@ class AIChat(commands.Cog):
                     await message.channel.send(final_output[:2000], **send_kwargs)
         elif not is_spontaneous:
             await message.reply(
-                "⚠️ Модули нейросети временно недоступны, попробуй чуть позже.",
+                "Модули нейросети временно недоступны, попробуй чуть позже.",
                 mention_author=False,
                 allowed_mentions=SAFE_MENTIONS,
             )
 
+    # ------------------------------------------------------------------
+    # Категория /ии (только администраторы)
+    # ------------------------------------------------------------------
+    async def _check_admin_access(self, inter: disnake.ApplicationCommandInteraction) -> bool:
+        await self._ensure_creator_id()
+        if not inter.author.guild_permissions.administrator and inter.author.id not in self.creator_ids:
+            await inter.response.send_message(
+                "Доступ запрещён: управлять модулем ИИ могут только администраторы сервера.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
     @commands.slash_command(
         contexts=GUILD_ONLY,
         name="ии",
-        description="💠 Управление ИИ Mirei (Только для администраторов)",
+        description="Управление модулем ИИ Mirei",
     )
     @commands.default_member_permissions(administrator=True)
-    async def ai_control_panel(
+    async def ai_group(self, inter: disnake.ApplicationCommandInteraction):
+        pass
+
+    @ai_group.sub_command(
+        name="панель",
+        description="Открыть интерактивную панель управления ИИ",
+    )
+    async def ai_panel(self, inter: disnake.ApplicationCommandInteraction):
+        if not await self._check_admin_access(inter):
+            return
+        await inter.response.defer(ephemeral=True)
+        cfg = await self.get_ai_config(inter.guild_id)
+        view = AIControlPanelView(self, inter.author.id, inter.guild_id, inter.channel_id, cfg)
+        embed = await view.build_embed(inter.guild)
+        await inter.edit_original_response(embed=embed, view=view)
+
+    @ai_group.sub_command(
+        name="настроить",
+        description="Изменить провайдера, шанс автоответа или статус ИИ",
+    )
+    async def ai_configure(
         self,
         inter: disnake.ApplicationCommandInteraction,
         model: Optional[str] = commands.Param(
             name="провайдер",
             default=None,
             choices={
-                "🔄 Авто-выбор (Все доступные)": "auto",
-                "✨ Google Gemini": "gemini",
-                "⚡ Groq (Llama 3.3 70B)": "groq",
-                "🌐 OpenRouter Free": "openrouter",
-                "🌪️ Mistral AI": "mistral",
+                "Авто-выбор (Все доступные)": "auto",
+                "Google Gemini": "gemini",
+                "Groq (GPT-OSS / Qwen)": "groq",
+                "Mistral AI": "mistral",
+                "OpenRouter Free": "openrouter",
             },
-            description="Быстро сменить модель нейросети",
+            description="Выбрать провайдера нейросети",
         ),
         auto_reply_chance: Optional[int] = commands.Param(
             name="шанс_автоответа",
@@ -1622,27 +1711,18 @@ class AIChat(commands.Cog):
         enabled: Optional[bool] = commands.Param(
             name="включён",
             default=None,
-            description="Включить (True) или выключить (False) ИИ на сервере",
-        ),
-        reset_memory: bool = commands.Param(
-            name="сбросить_память",
-            default=False,
-            description="Очистить память диалога в текущем канале?",
+            description="Включить или выключить ИИ на сервере",
         ),
     ):
-        await inter.response.defer(ephemeral=True)
-        await self._ensure_creator_id()
-        if not inter.author.guild_permissions.administrator and inter.author.id not in self.creator_ids:
-            await inter.edit_original_response(
-                content="⛔ Доступ запрещен: управлять модулем ИИ могут только администраторы сервера.",
-            )
+        if not await self._check_admin_access(inter):
             return
+        await inter.response.defer(ephemeral=True)
 
         if model and model != "auto":
             has_key = bool(self.gemini_key) if model == "gemini" else bool(self.provider_keys.get(model))
             if not has_key:
                 await inter.edit_original_response(
-                    content=f"⚠️ Провайдер **`{model}`** не подключён на сервере (не задан API-ключ в `.env`).",
+                    content=f"Провайдер `{model}` не подключён на сервере (не задан API-ключ в `.env`).",
                 )
                 return
 
@@ -1653,8 +1733,6 @@ class AIChat(commands.Cog):
             updates["aiAutoReplyChance"] = auto_reply_chance
         if enabled is not None:
             updates["aiEnabled"] = enabled
-        if reset_memory:
-            self._clear_channel_memory(inter.channel_id)
 
         saved = True
         if updates:
@@ -1663,8 +1741,20 @@ class AIChat(commands.Cog):
         cfg = await self.get_ai_config(inter.guild_id)
         view = AIControlPanelView(self, inter.author.id, inter.guild_id, inter.channel_id, cfg)
         embed = await view.build_embed(inter.guild)
-        warn = None if saved else "⚠️ Не удалось сохранить настройки в БД."
+        warn = None if saved else "Не удалось сохранить настройки в БД."
         await inter.edit_original_response(content=warn, embed=embed, view=view)
+
+    @ai_group.sub_command(
+        name="сброс_памяти",
+        description="Очистить память диалога Mirei в текущем канале",
+    )
+    async def ai_reset_memory(self, inter: disnake.ApplicationCommandInteraction):
+        if not await self._check_admin_access(inter):
+            return
+        self._clear_channel_memory(inter.channel_id)
+        await inter.response.send_message(
+            "Память диалога ИИ в этом канале очищена.", ephemeral=True
+        )
 
 
 def setup(bot: commands.Bot):

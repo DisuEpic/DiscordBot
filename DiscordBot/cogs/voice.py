@@ -23,7 +23,7 @@ def format_voice_room_name(
     if generator_name.startswith(("╔", "╠", "╚")) and "〘" in generator_name:
         return f"╠ 〘🔊〙 {custom_text}"[:40]
 
-    return f"🔊 Комната {custom_text}"[:40]
+    return f"Комната {custom_text}"[:40]
 
 
 class RenameVoiceModal(disnake.ui.Modal):
@@ -48,7 +48,7 @@ class RenameVoiceModal(disnake.ui.Modal):
             )
         ]
         super().__init__(
-            title="✏️ Переименовать голосовой канал",
+            title="Переименовать голосовой канал",
             components=components,
         )
 
@@ -64,11 +64,11 @@ class RenameVoiceModal(disnake.ui.Modal):
         try:
             await self.channel.edit(name=new_name)
             await inter.response.send_message(
-                f"✅ Канал переименован в **{new_name}**.", ephemeral=True
+                f"Канал переименован в **{new_name}**.", ephemeral=True
             )
         except disnake.HTTPException:
             await inter.response.send_message(
-                "⚠️ Discord не подтвердил переименование. Проверь права бота и повтори позже.",
+                "Discord не подтвердил переименование. Проверь права бота и повтори позже.",
                 ephemeral=True,
             )
 
@@ -78,9 +78,8 @@ class VoiceControlView(disnake.ui.View):
         super().__init__(timeout=None)
         self.add_item(
             disnake.ui.Button(
-                label="Закрыть / Открыть",
+                label="Открыть" if is_locked else "Закрыть",
                 style=disnake.ButtonStyle.danger if is_locked else disnake.ButtonStyle.secondary,
-                emoji="🔓" if is_locked else "🔒",
                 custom_id="voice_ctrl_lock",
                 row=0,
             )
@@ -89,7 +88,6 @@ class VoiceControlView(disnake.ui.View):
             disnake.ui.Button(
                 label="Переименовать",
                 style=disnake.ButtonStyle.primary,
-                emoji="✏️",
                 custom_id="voice_ctrl_rename",
                 row=0,
             )
@@ -98,22 +96,21 @@ class VoiceControlView(disnake.ui.View):
             disnake.ui.Button(
                 label="Выгнать участника",
                 style=disnake.ButtonStyle.danger,
-                emoji="👢",
                 custom_id="voice_ctrl_kick",
                 row=0,
             )
         )
         self.add_item(
             disnake.ui.Select(
-                placeholder="👥 Установить лимит участников",
+                placeholder="Установить лимит участников",
                 custom_id="voice_ctrl_limit",
                 row=1,
                 options=[
-                    disnake.SelectOption(label="Без лимита", value="0", emoji="♾️"),
-                    disnake.SelectOption(label="2 участника", value="2", emoji="👥"),
-                    disnake.SelectOption(label="3 участника", value="3", emoji="☘️"),
-                    disnake.SelectOption(label="5 участников", value="5", emoji="🖐️"),
-                    disnake.SelectOption(label="10 участников", value="10", emoji="🔟"),
+                    disnake.SelectOption(label="Без лимита", value="0"),
+                    disnake.SelectOption(label="2 участника", value="2"),
+                    disnake.SelectOption(label="3 участника", value="3"),
+                    disnake.SelectOption(label="5 участников", value="5"),
+                    disnake.SelectOption(label="10 участников", value="10"),
                 ],
             )
         )
@@ -252,13 +249,13 @@ class VoiceHub(commands.Cog):
         channel = inter.channel
         if not isinstance(channel, disnake.VoiceChannel):
             await inter.response.send_message(
-                "⚠️ Эта панель работает только в голосовом канале.", ephemeral=True
+                "Эта панель работает только в голосовом канале.", ephemeral=True
             )
             return
 
         if not self._has_room_access(inter, channel):
             await inter.response.send_message(
-                "❌ Только владелец комнаты или администратор может управлять панелью.",
+                "Только владелец комнаты или администратор может управлять панелью.",
                 ephemeral=True,
             )
             return
@@ -275,9 +272,9 @@ class VoiceHub(commands.Cog):
                 overwrite=None if overwrite.is_empty() else overwrite,
             )
             status = (
-                "🔒 Вход для роли `@everyone` ограничен."
+                "Вход для роли `@everyone` ограничен."
                 if new_locked
-                else "🔓 Ограничение входа для роли `@everyone` снято."
+                else "Ограничение входа для роли `@everyone` снято."
             )
             await inter.edit_original_response(view=VoiceControlView(is_locked=new_locked))
             await inter.followup.send(status, ephemeral=True)
@@ -307,14 +304,14 @@ class VoiceHub(commands.Cog):
             ]
             if not targets:
                 await inter.response.send_message(
-                    "ℹ️ В голосовом канале сейчас нет других участников.",
+                    "В голосовом канале сейчас нет других участников.",
                     ephemeral=True,
                 )
                 return
 
             options = [
                 disnake.SelectOption(
-                    label=member.display_name[:80], value=str(member.id), emoji="👤"
+                    label=member.display_name[:80], value=str(member.id)
                 )
                 for member in targets[:25]
             ]
@@ -326,7 +323,7 @@ class VoiceHub(commands.Cog):
                 target = channel.guild.get_member(int(select.values[0]))
                 if not target or not target.voice or target.voice.channel != channel:
                     await select_inter.response.edit_message(
-                        content="⚠️ Участник уже покинул канал.", view=None
+                        content="Участник уже покинул канал.", view=None
                     )
                     return
 
@@ -337,7 +334,7 @@ class VoiceHub(commands.Cog):
                 overwrite.connect = False
                 await channel.set_permissions(target, overwrite=overwrite)
                 await select_inter.response.edit_message(
-                    content=f"👢 {target.mention} отключён от комнаты.", view=None
+                    content=f"{target.mention} отключён от комнаты.", view=None
                 )
 
             select.callback = select_callback
@@ -358,7 +355,7 @@ class VoiceHub(commands.Cog):
 
         if not self._has_room_access(inter, channel):
             await inter.response.send_message(
-                "❌ Только владелец комнаты или администратор может менять лимит.",
+                "Только владелец комнаты или администратор может менять лимит.",
                 ephemeral=True,
             )
             return
@@ -367,7 +364,7 @@ class VoiceHub(commands.Cog):
         await channel.edit(user_limit=limit)
         label = "без ограничений" if limit == 0 else f"{limit} чел."
         await inter.response.send_message(
-            f"👥 Лимит комнаты: **{label}**.", ephemeral=True
+            f"Лимит комнаты: **{label}**.", ephemeral=True
         )
 
     @commands.Cog.listener()
@@ -443,7 +440,7 @@ class VoiceHub(commands.Cog):
         self, channel: disnake.VoiceChannel, member: disnake.Member
     ):
         embed = disnake.Embed(
-            title=f"🎛️ Управление комнатой: {member.display_name}",
+            title=f"Управление комнатой: {member.display_name}",
             description=(
                 f"**Владелец:** {member.mention}\n\n"
                 "Используй панель ниже, чтобы закрыть комнату, "

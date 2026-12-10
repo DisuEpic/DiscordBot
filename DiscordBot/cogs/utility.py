@@ -6,8 +6,8 @@ from disnake.ext import commands
 
 from api import api
 from config import (
-    GUILD_ONLY,
     BRAND_COLOR,
+    GUILD_ONLY,
     TACTICAL_GREEN,
     UNIFIED_FOOTER,
     VERIFY_TIMEOUT_MINUTES,
@@ -21,7 +21,7 @@ class Utility(commands.Cog):
         self.bot = bot
 
     # ------------------------------------------------------------------
-    # Категория /инфо (для всех участников)
+    # Категория /инфо (доступна всем)
     # ------------------------------------------------------------------
     @commands.slash_command(
         contexts=GUILD_ONLY,
@@ -33,68 +33,63 @@ class Utility(commands.Cog):
 
     @info_group.sub_command(
         name="помощь",
-        description="💠 Список возможностей и команд Mirei",
+        description="Список возможностей и команд Mirei",
     )
     async def help_cmd(self, inter: disnake.ApplicationCommandInteraction):
         embed = disnake.Embed(
-            title="💠 Справочный центр Mirei",
-            description="Все команды бота разбиты по категориям:",
+            title="Справочный центр Mirei",
+            description="Все команды распределены по категориям:",
             color=BRAND_COLOR,
         )
         if self.bot.user:
             embed.set_thumbnail(url=self.bot.user.display_avatar.url)
 
         embed.add_field(
-            name="🧠 ИИ-чат (`/ии`)",
+            name="Информация (/инфо)",
             value=(
-                "• Упомяни Mirei или ответь на её сообщение.\n"
-                "• Можно приложить картинку из Discord.\n"
-                "• `/ии` — выбор провайдера, автоответов, сценария и правил."
+                "• `/инфо помощь` — список команд\n"
+                "• `/инфо участник` — профиль участника\n"
+                "• `/инфо сервер` — подробная статистика сервера\n"
+                "• `/инфо аватар` — аватар участника\n"
+                "• `/инфо пинг` — задержка Discord и статус API"
             ),
             inline=False,
         )
         embed.add_field(
-            name="🛡️ Верификация и настройки (`/верификация`, `/настройки`)",
+            name="ИИ-ассистент (/ии)",
             value=(
-                "• `/настройки настроить` — роли, каналы, капча, автокик, ловушка и голосовые комнаты.\n"
-                "• `/настройки показать` — текущая конфигурация и сброс параметров.\n"
-                "• `/настройки приветствие` — текст карточки приветствия.\n"
-                "• `/настройки профиль_бд`, `/настройки проверить_вход` — диагностика профилей.\n"
-                "• `/верификация отправить_панель`, `/верификация обновить_панель`, `/верификация снять`."
-            ),
-            inline=False,
-        )
-
-        moderation_help = (
-            "• `/модерация мут`, `/модерация кик`, `/модерация бан`, `/модерация разбан`.\n"
-            "• `/модерация очистить` — очистка до 100 последних сообщений.\n"
-            "• `/модерация закрыть`, `/модерация открыть`, `/модерация медленный_режим`."
-        )
-        if self.bot.get_cog("AutoModeration"):
-            moderation_help += "\n• `/автомод помощь`, `/автомод статус`, `/автомод настроить`."
-        embed.add_field(
-            name="🔨 Модерация (`/модерация`, `/автомод`)",
-            value=moderation_help,
-            inline=False,
-        )
-
-        embed.add_field(
-            name="🔊 Голосовые комнаты и роли (`/роли`)",
-            value=(
-                "• Войди в канал-генератор, чтобы создать временную комнату.\n"
-                "• `/роли добавить`, `/роли удалить`, `/роли очистить_категорию`.\n"
-                "• `/роли панель отправить`, `/роли панель отправить_все`, `/роли панель обновить`.\n"
-                "• `/роли выдать`, `/роли снять` — ручное управление ролями."
+                "• Упомяни Mirei или ответь на её сообщение (поддерживаются картинки)\n"
+                "• `/ии панель` — интерактивная панель управления\n"
+                "• `/ии настроить` — выбор провайдера, шанса автоответа и статуса\n"
+                "• `/ии сброс_памяти` — очистить память диалога в канале"
             ),
             inline=False,
         )
         embed.add_field(
-            name="📊 Статистика и информация (`/статистика`, `/инфо`)",
+            name="Модерация и автомод (/модерация, /автомод)",
             value=(
-                "• `/статистика сервер` — статистика сервера.\n"
-                "• `/статистика настроить`, `/статистика обновить`, "
-                "`/статистика переключить`, `/статистика отключить`.\n"
-                "• `/инфо профиль`, `/инфо сервер`, `/инфо аватар`, `/инфо пинг`, `/инфо помощь`."
+                "• `/модерация мут`, `/модерация кик`, `/модерация бан`, `/модерация разбан`\n"
+                "• `/модерация очистить`, `/модерация закрыть`, `/модерация открыть`, `/модерация медленный_режим`\n"
+                "• `/автомод статус`, `/автомод настроить`, `/автомод помощь`"
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="Верификация и настройки (/верификация, /настройки)",
+            value=(
+                "• `/верификация панель отправить`, `/верификация панель обновить`, `/верификация снять`\n"
+                "• `/настройки показать`, `/настройки настроить`, `/настройки приветствие`\n"
+                "• `/настройки профиль_бд`, `/настройки проверить_вход`"
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="Роли, статистика и войсы (/роли, /статистика)",
+            value=(
+                "• Войди в канал-генератор, чтобы создать временную голосовую комнату\n"
+                "• `/роли добавить`, `/роли удалить`, `/роли очистить_категорию`, `/роли выдать`, `/роли снять`\n"
+                "• `/роли панель отправить`, `/роли панель отправить_все`, `/роли панель обновить`\n"
+                "• `/статистика настроить`, `/статистика обновить`, `/статистика переключить`, `/статистика отключить`"
             ),
             inline=False,
         )
@@ -102,10 +97,10 @@ class Utility(commands.Cog):
         await inter.response.send_message(embed=embed, ephemeral=True)
 
     @info_group.sub_command(
-        name="профиль",
+        name="участник",
         description="Показать информацию об участнике",
     )
-    async def scan(
+    async def member_info(
         self,
         inter: disnake.ApplicationCommandInteraction,
         member: Optional[disnake.Member] = commands.Param(
@@ -116,11 +111,11 @@ class Utility(commands.Cog):
         await inter.response.defer()
 
         age_days = (disnake.utils.utcnow() - target.created_at).days
-        status = "👑 Администратор" if target.guild_permissions.administrator else "🟢 Участник"
+        status = "Администратор" if target.guild_permissions.administrator else "Участник"
         top_role = target.top_role.mention if not target.top_role.is_default() else "Нет"
 
         embed = disnake.Embed(
-            title=f"🔍 Профиль участника: {target.display_name}",
+            title=f"Профиль участника: {target.display_name}",
             color=BRAND_COLOR,
         )
         embed.set_thumbnail(url=target.display_avatar.url)
@@ -143,41 +138,79 @@ class Utility(commands.Cog):
 
     @info_group.sub_command(
         name="сервер",
-        description="Показать информацию о сервере",
+        description="Показать подробную информацию и статистику сервера",
     )
     async def server_info(self, inter: disnake.ApplicationCommandInteraction):
+        await inter.response.defer()
         guild = inter.guild
-        bots = sum(1 for member in guild.members if member.bot)
-        total = guild.member_count or len(guild.members)
-        humans = max(0, total - bots)
+
+        all_members = guild.member_count or len(guild.members)
+        bots = online = idle = dnd = 0
+        for member in guild.members:
+            if member.bot:
+                bots += 1
+            elif member.status == disnake.Status.online:
+                online += 1
+            elif member.status == disnake.Status.idle:
+                idle += 1
+            elif member.status == disnake.Status.dnd:
+                dnd += 1
+
+        humans = max(0, all_members - bots)
+        offline = max(0, humans - online - idle - dnd)
+        voice_count = sum(
+            1 for ch in guild.voice_channels for m in ch.members if not m.bot
+        )
+        channels_total = sum(
+            1 for ch in guild.channels if not isinstance(ch, disnake.CategoryChannel)
+        )
+        roles_total = max(0, len(guild.roles) - 1)
 
         embed = disnake.Embed(
-            title=f"📊 Информация о сервере: {guild.name}",
+            title=f"Сервер: {guild.name}",
             color=BRAND_COLOR,
+            timestamp=disnake.utils.utcnow(),
         )
         if guild.icon:
             embed.set_thumbnail(url=guild.icon.url)
 
-        embed.add_field(name="👑 Владелец", value=f"<@{guild.owner_id}>", inline=True)
-        embed.add_field(name="📅 Создан", value=guild.created_at.strftime("%d.%m.%Y"), inline=True)
+        embed.add_field(name="Владелец", value=f"<@{guild.owner_id}>", inline=True)
+        embed.add_field(name="Создан", value=guild.created_at.strftime("%d.%m.%Y"), inline=True)
         embed.add_field(
-            name="👥 Участники",
-            value=f"Всего: **{total}**\nЛюдей: {humans} | Ботов: {bots}",
+            name="Бусты",
+            value=f"Уровень: **{guild.premium_tier}** | Бустов: **{guild.premium_subscription_count or 0}**",
             inline=True,
         )
         embed.add_field(
-            name="💬 Каналы",
-            value=f"Текстовых: {len(guild.text_channels)} | Голосовых: {len(guild.voice_channels)}",
+            name="Участники",
+            value=f"Всего: **{all_members}**\nЛюдей: **{humans}** | Ботов: **{bots}**",
             inline=True,
         )
-        embed.add_field(name="🎭 Роли", value=f"Всего: **{len(guild.roles)}**", inline=True)
         embed.add_field(
-            name="🛡️ Уровень верификации Discord",
+            name="Онлайн-активность",
+            value=f"В сети: **{online}** | Отошли: **{idle}**\nНе беспокоить: **{dnd}** | Офлайн: **{offline}**",
+            inline=True,
+        )
+        embed.add_field(
+            name="Голосовые каналы",
+            value=f"Сейчас общаются: **{voice_count}** чел.",
+            inline=True,
+        )
+        embed.add_field(
+            name="Структура",
+            value=(
+                f"Каналов: **{channels_total}** (текст: {len(guild.text_channels)}, голос: {len(guild.voice_channels)})\n"
+                f"Ролей: **{roles_total}**"
+            ),
+            inline=True,
+        )
+        embed.add_field(
+            name="Уровень защиты",
             value=str(guild.verification_level).capitalize(),
             inline=True,
         )
         embed.set_footer(text=UNIFIED_FOOTER)
-        await inter.response.send_message(embed=embed)
+        await inter.edit_original_response(embed=embed)
 
     @info_group.sub_command(
         name="аватар",
@@ -193,7 +226,7 @@ class Utility(commands.Cog):
         target = member or inter.author
         avatar_url = target.display_avatar.url
         embed = disnake.Embed(
-            title=f"🔍 Аватар: {target.display_name}",
+            title=f"Аватар: {target.display_name}",
             description=f"[Скачать оригинал]({avatar_url})",
             color=BRAND_COLOR,
         )
@@ -210,17 +243,17 @@ class Utility(commands.Cog):
         started = time.monotonic()
         backend_ok = await api.health()
         backend_ms = round((time.monotonic() - started) * 1000)
-        backend_status = "🟢 В норме" if backend_ok else "🔴 Сбой связи"
+        backend_status = "В норме" if backend_ok else "Сбой связи"
         discord_ms = round(self.bot.latency * 1000)
 
-        embed = disnake.Embed(title="💠 Диагностика Mirei", color=BRAND_COLOR)
-        embed.add_field(name="📡 Шлюз Discord", value=f"`{discord_ms} мс`", inline=True)
+        embed = disnake.Embed(title="Диагностика Mirei", color=BRAND_COLOR)
+        embed.add_field(name="Шлюз Discord", value=f"`{discord_ms} мс`", inline=True)
         embed.add_field(
-            name="💾 API и база данных",
+            name="API и база данных",
             value=f"`{backend_ms} мс` ({backend_status})",
             inline=True,
         )
-        embed.add_field(name="⚡ Статус", value="В сети", inline=True)
+        embed.add_field(name="Статус", value="В сети", inline=True)
         embed.set_footer(text=UNIFIED_FOOTER)
         await inter.edit_original_response(embed=embed)
 
@@ -267,12 +300,12 @@ class Utility(commands.Cog):
         voice_hub_channel: Optional[disnake.VoiceChannel] = commands.Param(
             name="канал_генератор",
             default=None,
-            description="Голосовой канал «Создать комнату»",
+            description="Голосовой канал для создания временных комнат",
         ),
         voice_room_template: Optional[str] = commands.Param(
             name="шаблон_комнаты",
             default=None,
-            description="Шаблон имени комнаты, например ╠ 〘🔊〙 {user}",
+            description="Шаблон имени комнаты, например: Комната {user}",
         ),
         create_voice_hub: bool = commands.Param(
             name="создать_генератор",
@@ -331,17 +364,17 @@ class Utility(commands.Cog):
                 )
 
             if target_voice_hub is None:
-                category_name = "── 〘🔊〙 Голосовые 〘🔊〙 ──"
+                category_name = "Голосовые комнаты"
                 try:
                     category = disnake.utils.get(guild.categories, name=category_name)
                     if category is None:
                         category = await guild.create_category(category_name)
                     target_voice_hub = await guild.create_voice_channel(
-                        "╔ 〘➕〙 Создать комнату", category=category
+                        "Создать комнату", category=category
                     )
                 except disnake.Forbidden:
                     await inter.edit_original_response(
-                        content="⚠️ У бота недостаточно прав для создания голосового канала."
+                        content="У бота недостаточно прав для создания голосового канала."
                     )
                     return
 
@@ -417,7 +450,7 @@ class Utility(commands.Cog):
         if not saved:
             await inter.edit_original_response(
                 content=(
-                    "❌ API не подтвердило сохранение всей конфигурации. "
+                    "API не подтвердило сохранение всей конфигурации. "
                     "Проверь текущие значения через `/настройки показать`."
                 )
             )
@@ -447,27 +480,27 @@ class Utility(commands.Cog):
         )
 
         embed = disnake.Embed(
-            title="⚙️ Конфигурация сервера сохранена",
+            title="Конфигурация сервера сохранена",
             color=TACTICAL_GREEN,
         )
         embed.add_field(
-            name="🛡️ Верификация",
+            name="Верификация",
             value=f"Роль: {role}\nКапча: `{captcha}` | Автокик: `{auto_kick}`",
             inline=False,
         )
         embed.add_field(
-            name="👋 Канал приветствий",
+            name="Канал приветствий",
             value=f"<#{welcome['channelId']}>" if welcome.get("channelId") else "Не задан",
             inline=False,
         )
         embed.add_field(
-            name="📜 Канал журнала",
+            name="Канал журнала",
             value=f"<#{config['logChannelId']}>" if config.get("logChannelId") else "Не задан",
             inline=False,
         )
-        embed.add_field(name="🔊 Временные голосовые комнаты", value=voice_hub, inline=False)
+        embed.add_field(name="Временные голосовые комнаты", value=voice_hub, inline=False)
         embed.add_field(
-            name="🤫 Канал-ловушка",
+            name="Канал-ловушка",
             value=(
                 f"<#{security['trapChannelId']}>"
                 if security.get("trapChannelId")
@@ -552,7 +585,7 @@ class Utility(commands.Cog):
         )
 
         embed = disnake.Embed(
-            title="💠 Центр управления Mirei",
+            title="Центр управления Mirei",
             description=f"Настройки сервера **{guild.name}**.",
             color=BRAND_COLOR,
         )
@@ -560,15 +593,15 @@ class Utility(commands.Cog):
             embed.set_thumbnail(url=guild.icon.url)
 
         fields = [
-            ("🛡️ Роль верификации", f"{verification_role} ({captcha})"),
-            ("⏱️ Автокик новичков", auto_kick),
-            ("👋 Канал приветствий", welcome_channel),
-            ("📜 Канал журнала", log_channel),
-            ("🔊 Временные голосовые комнаты", voice_hub),
-            ("🤫 Канал-ловушка", trap_channel),
-            ("📊 Счётчики статистики", stats_status),
-            ("🧠 Модуль ИИ", ai_status),
-            ("🎭 Роли для выбора", roles_info[:1024]),
+            ("Роль верификации", f"{verification_role} ({captcha})"),
+            ("Автокик новичков", auto_kick),
+            ("Канал приветствий", welcome_channel),
+            ("Канал журнала", log_channel),
+            ("Временные голосовые комнаты", voice_hub),
+            ("Канал-ловушка", trap_channel),
+            ("Счётчики статистики", stats_status),
+            ("Модуль ИИ", ai_status),
+            ("Роли для выбора", roles_info[:1024]),
         ]
         for name, value in fields:
             embed.add_field(name=name, value=value, inline=False)
@@ -615,15 +648,15 @@ class Utility(commands.Cog):
             welcome["title"] = None
             welcome["description"] = None
             if await api.update_welcome_config(guild_id, welcome):
-                message = "♻️ Приветствие сброшено к стандартному тексту."
+                message = "Приветствие сброшено к стандартному тексту."
             else:
-                message = "❌ Ошибка сохранения в БД."
+                message = "Ошибка сохранения в БД."
             await inter.edit_original_response(content=message)
             return
 
         if not title and not description:
             await inter.edit_original_response(
-                content="⚠️ Укажи новый заголовок или описание либо выбери сброс."
+                content="Укажи новый заголовок или описание либо выбери сброс."
             )
             return
 
@@ -634,7 +667,7 @@ class Utility(commands.Cog):
 
         if not await api.update_welcome_config(guild_id, welcome):
             await inter.edit_original_response(
-                content="❌ Не удалось сохранить шаблон приветствия в базу данных."
+                content="Не удалось сохранить шаблон приветствия в базу данных."
             )
             return
 
@@ -656,7 +689,7 @@ class Utility(commands.Cog):
         preview.set_thumbnail(url=inter.author.display_avatar.url)
         preview.set_footer(text=UNIFIED_FOOTER)
         await inter.edit_original_response(
-            content="✅ Шаблон приветствия сохранён. Предпросмотр:",
+            content="Шаблон приветствия сохранён. Предпросмотр:",
             embed=preview,
         )
 
@@ -682,14 +715,14 @@ class Utility(commands.Cog):
             return
 
         embed = disnake.Embed(
-            title=f"📋 Профиль в БД: {target.display_name}",
+            title=f"Профиль в БД: {target.display_name}",
             color=BRAND_COLOR,
         )
         embed.set_thumbnail(url=target.display_avatar.url)
         embed.add_field(name="Discord ID", value=f"`{user_data.get('discordId')}`", inline=True)
         embed.add_field(
             name="Верификация",
-            value="✅ Подтверждена" if user_data.get("isVerified") else "❌ Не подтверждена",
+            value="Подтверждена" if user_data.get("isVerified") else "Не подтверждена",
             inline=True,
         )
         saved_roles = ", ".join(f"<@&{role_id}>" for role_id in user_data.get("roles") or []) or "Нет"
@@ -718,7 +751,7 @@ class Utility(commands.Cog):
 
         await audit.on_member_join(target)
         await inter.edit_original_response(
-            content=f"✅ Вход {target.mention} симулирован. Проверь роли и канал журнала."
+            content=f"Вход {target.mention} симулирован. Проверь роли и канал журнала."
         )
 
 
