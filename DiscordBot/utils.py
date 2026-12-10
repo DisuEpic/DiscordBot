@@ -1,9 +1,11 @@
 import asyncio
-import time
 import datetime
-import disnake
+import time
 from collections import deque
-from typing import Optional, List, Dict, Any, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
+import disnake
+
 from api import api
 from config import TACTICAL_GREEN, UNIFIED_FOOTER
 
@@ -13,7 +15,6 @@ DEFAULT_WELCOME_DESC = (
     "Рады видеть тебя на нашем сервере!"
 )
 
-# Настраиваемые лимиты очереди логов и кэша вебхуков
 MAX_LOG_BUFFER_PER_GUILD = 100
 MAX_WEBHOOK_CACHE_ENTRIES = 1000
 _WEBHOOK_CACHE_TTL = 600.0
@@ -22,42 +23,51 @@ _log_buffers: Dict[int, deque] = {}
 _log_flush_tasks: Dict[int, asyncio.Task] = {}
 _webhook_cache: Dict[int, Tuple[float, Optional[disnake.Webhook]]] = {}
 
+
 def format_ru_time(dt: datetime.datetime) -> str:
-    """Форматирует время (без жесткой привязки к МСК)"""
+    """Форматирует дату и время в локальной зоне сервера."""
+    if dt.tzinfo is not None:
+        dt = dt.astimezone().replace(tzinfo=None)
     now = datetime.datetime.now()
-    
     delta_days = (now.date() - dt.date()).days
     time_str = dt.strftime("%H:%M")
-    
+
     if delta_days == 0:
         return f"Сегодня, в {time_str}"
-    elif delta_days == 1:
+    if delta_days == 1:
         return f"Вчера, в {time_str}"
-    else:
-        return f"{dt.strftime('%d.%m.%Y')}, в {time_str}"
+    return f"{dt.strftime('%d.%m.%Y')}, в {time_str}"
 
-def format_user(user: disnake.User | disnake.Member | None) -> str:
-    """Форматирует пользователя как @Упоминание ( Имя / ID )"""
+
+def format_user(user: Optional[disnake.abc.User]) -> str:
+    """Форматирует пользователя как @Упоминание ( Имя / ID )."""
     if not user:
         return "`Неизвестно`"
-    discriminator = getattr(user, 'discriminator', '0')
-    name = f"{user.name}#{discriminator}" if discriminator != '0' else user.name
-    return f"{user.mention} ( {name} / {user.id} )"
+    discriminator = getattr(user, "discriminator", "0")
+    raw_name = f"{user.name}#{discriminator}" if discriminator and discriminator != "0" else user.name
+    safe_name = disnake.utils.escape_markdown(raw_name)
+    return f"{user.mention} ( {safe_name} / `{user.id}` )"
+
 
 def build_log_embed(
-    guild: disnake.Guild, 
-    title: str, 
-    color: disnake.Color, 
-    subject_name: str = None, 
-    subject_icon_url: str = None
+    guild: Optional[disnake.Guild],
+    title: str,
+    color: disnake.Color,
+    subject_icon_url: Optional[str] = None,
+    footer_text: str = "Обновлено",
 ) -> disnake.Embed:
-    embed = disnake.Embed(title=title, color=color)
+    embed = disnake.Embed(
+        title=title,
+        color=color,
+        timestamp=disnake.utils.utcnow(),
+    )
     if subject_icon_url:
         embed.set_thumbnail(url=subject_icon_url)
     elif guild and guild.icon:
         embed.set_thumbnail(url=guild.icon.url)
+    embed.set_footer(text=footer_text)
     return embed
-# -----------------------------------------
+
 
 def _prune_webhook_cache(now: float):
     if len(_webhook_cache) <= MAX_WEBHOOK_CACHE_ENTRIES:
@@ -108,12 +118,11 @@ async def _send_embed_batch(channel: disnake.TextChannel, embeds: List[disnake.E
         return
 
     now = disnake.utils.utcnow()
-    
-    time_str = disnake.utils.format_dt(now, style="f")
-    
-    # Ставим это в футер, как у Jeggy
     for embed in embeds:
-        embed.set_footer(text=f"Обновлено • {time_str}")
+        if embed.timestamp is None:
+            embed.timestamp = now
+        if not embed.footer or not embed.footer.text or embed.footer.text == UNIFIED_FOOTER:
+            embed.set_footer(text="Обновлено")
 
     webhook = await _get_or_create_log_webhook(channel)
     if webhook is not None:
@@ -121,7 +130,7 @@ async def _send_embed_batch(channel: disnake.TextChannel, embeds: List[disnake.E
             me = channel.guild.me
             await webhook.send(
                 embeds=embeds,
-                username=me.name if me else None,
+                username=me.display_name if me else "Mirei • Аудит",
                 avatar_url=me.display_avatar.url if me else None,
             )
             return
@@ -188,7 +197,7 @@ async def send_log(guild: disnake.Guild, embed: disnake.Embed):
 async def send_welcome_card(
     member: disnake.Member,
     guild_config: Dict[str, Any],
-    extra_roles: Optional[List[disnake.Role]] = None
+    extra_roles: Optional[List[disnake.Role]] = None,
 ):
     welcome_cfg = guild_config.get("welcome") or {}
     welcome_channel_id = welcome_cfg.get("channelId")
@@ -211,7 +220,7 @@ async def send_welcome_card(
     welcome_embed = disnake.Embed(
         title=final_title,
         description=final_desc,
-        color=TACTICAL_GREEN
+        color=TACTICAL_GREEN,
     )
     welcome_embed.set_thumbnail(url=member.display_avatar.url)
     welcome_embed.set_footer(text=UNIFIED_FOOTER)

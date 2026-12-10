@@ -7,33 +7,52 @@ from disnake.ext import commands
 
 from api import api
 from config import (
-    ACCENT_GOLD, COMBAT_RED, TACTICAL_GREEN, BRAND_COLOR, UNIFIED_FOOTER,
-    RAID_WINDOW_SECONDS, RAID_JOIN_THRESHOLD, RAID_ALERT_COOLDOWN, YOUNG_ACCOUNT_DAYS,
+    ACCENT_GOLD,
+    BRAND_COLOR,
+    COMBAT_RED,
+    RAID_ALERT_COOLDOWN,
+    RAID_JOIN_THRESHOLD,
+    RAID_WINDOW_SECONDS,
+    TACTICAL_GREEN,
+    UNIFIED_FOOTER,
+    YOUNG_ACCOUNT_DAYS,
 )
-# Импортируем наши новые хелперы из utils
-from utils import send_log, send_welcome_card, build_log_embed, format_user
+from utils import build_log_embed, format_user, send_log, send_welcome_card
 
 AUDIT_DELETE_FETCH_COOLDOWN = 2.5
+AUDIT_ROLE_FETCH_COOLDOWN = 1.5
 _audit_fetch_timestamps: Dict[Tuple[int, str], float] = {}
 
 
-def is_safe_to_restore_role(role: disnake.Role, bot_top_role: disnake.Role | None) -> bool:
+def is_safe_to_restore_role(role: disnake.Role, bot_top_role: Optional[disnake.Role]) -> bool:
     if role.is_default() or role.managed or (bot_top_role is not None and role >= bot_top_role):
         return False
     perms = role.permissions
     return not any((
-        perms.administrator, perms.manage_guild, perms.manage_roles, perms.manage_channels,
-        perms.ban_members, perms.kick_members, perms.moderate_members, perms.manage_messages,
-        perms.manage_webhooks, perms.manage_threads, perms.mention_everyone,
+        perms.administrator,
+        perms.manage_guild,
+        perms.manage_roles,
+        perms.manage_channels,
+        perms.ban_members,
+        perms.kick_members,
+        perms.moderate_members,
+        perms.manage_messages,
+        perms.manage_webhooks,
+        perms.manage_threads,
+        perms.mention_everyone,
     ))
 
 
 async def fetch_recent_audit_entry(
-    guild: disnake.Guild, action: disnake.AuditLogAction, target_id: Optional[int] = None,
-    max_age_seconds: float = 8.0, min_interval_seconds: float = 0.0,
+    guild: disnake.Guild,
+    action: disnake.AuditLogAction,
+    target_id: Optional[int] = None,
+    max_age_seconds: float = 8.0,
+    min_interval_seconds: float = 0.0,
 ) -> Optional[disnake.AuditLogEntry]:
     if not guild.me or not guild.me.guild_permissions.view_audit_log:
         return None
+
     now_mono = time.monotonic()
     if min_interval_seconds > 0:
         key = (guild.id, str(action))
@@ -43,6 +62,7 @@ async def fetch_recent_audit_entry(
         if len(_audit_fetch_timestamps) > 1000:
             _audit_fetch_timestamps.clear()
         _audit_fetch_timestamps[key] = now_mono
+
     try:
         now = disnake.utils.utcnow()
         async for entry in guild.audit_logs(limit=5, action=action):
@@ -55,12 +75,28 @@ async def fetch_recent_audit_entry(
     return None
 
 
+def _channel_type_label(channel: disnake.abc.GuildChannel) -> str:
+    if isinstance(channel, disnake.TextChannel):
+        return "💬 Текстовый"
+    if isinstance(channel, disnake.VoiceChannel):
+        return "🔈 Голосовой"
+    if isinstance(channel, disnake.StageChannel):
+        return "🎙️ Трибуна"
+    if isinstance(channel, disnake.ForumChannel):
+        return "🗂️ Форум"
+    return "📁 Категория"
+
+
 class Audit(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self._recent_joins: Dict[int, deque] = {}
         self._last_raid_alert: Dict[int, float] = {}
         self._restoring_members: Dict[Tuple[int, int], float] = {}
+
+    @property
+    def _bot_id(self) -> Optional[int]:
+        return self.bot.user.id if self.bot.user else None
 
     @commands.Cog.listener()
     async def on_message(self, message: disnake.Message):
@@ -101,19 +137,21 @@ class Audit(commands.Cog):
 
         try:
             await member.kick(reason=f"Сообщение в канале тишины #{message.channel.name}")
-            
-            # Оформление лога в стиле Jeggy
             embed = build_log_embed(
-                message.guild, "Исключение (Канал тишины)", COMBAT_RED, 
-                subject_name=member.name, subject_icon_url=member.display_avatar.url
+                message.guild,
+                "Исключение (Канал тишины)",
+                COMBAT_RED,
+                subject_icon_url=member.display_avatar.url,
             )
-            info_text = (
-                f"**Участник:** {format_user(member)}\n"
-                f"**Канал:** {message.channel.mention} (`{message.channel.name}`)"
+            embed.add_field(
+                name="Информация",
+                value=(
+                    f"**Участник:** {format_user(member)}\n"
+                    f"**Канал:** {message.channel.mention} (`{message.channel.name}`)"
+                ),
+                inline=False,
             )
-            embed.add_field(name="Информация", value=info_text, inline=False)
             embed.add_field(name="Причина", value="Сообщение в канале тишины", inline=False)
-            
             await send_log(message.guild, embed)
         except disnake.Forbidden:
             pass
@@ -124,23 +162,38 @@ class Audit(commands.Cog):
             return
 
         entry = await fetch_recent_audit_entry(
-            message.guild, disnake.AuditLogAction.message_delete, target_id=message.author.id,
+            message.guild,
+            disnake.AuditLogAction.message_delete,
+            target_id=message.author.id,
             min_interval_seconds=AUDIT_DELETE_FETCH_COOLDOWN,
         )
-        
+
         embed = build_log_embed(
-            message.guild, "Сообщение удалено", COMBAT_RED,
-            subject_name=message.author.name, subject_icon_url=message.author.display_avatar.url
+            message.guild,
+            "Сообщение удалено",
+            COMBAT_RED,
+            subject_icon_url=message.author.display_avatar.url,
+            footer_text="Удалено",
         )
-        info_text = f"**Автор:** {format_user(message.author)}\n**Канал:** {message.channel.mention}\n**ID сообщения:** `{message.id}`"
-        embed.add_field(name="Информация", value=info_text, inline=False)
-        
-        content_text = message.content[:1024] if message.content else "*Сообщение было пустым или содержало только файлы*"
+        embed.add_field(
+            name="Информация",
+            value=(
+                f"**Автор:** {format_user(message.author)}\n"
+                f"**Канал:** {message.channel.mention}\n"
+                f"**ID сообщения:** `{message.id}`"
+            ),
+            inline=False,
+        )
+        content_text = (
+            message.content[:1024]
+            if message.content
+            else "*Сообщение было пустым или содержало только файлы*"
+        )
         embed.add_field(name="Содержимое", value=content_text, inline=False)
-        
+
         if message.attachments:
             embed.add_field(name="Вложения", value=f"`{len(message.attachments)}` шт.", inline=False)
-            
+
         if entry and entry.user and entry.user.id != message.author.id:
             embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
 
@@ -152,10 +205,18 @@ class Audit(commands.Cog):
             return
         guild = messages[0].guild
         channel = messages[0].channel
-        
-        embed = build_log_embed(guild, "Массовое удаление сообщений", COMBAT_RED)
-        info_text = f"**Канал:** {channel.mention} (`{channel.name}`)\n**Удалено:** `{len(messages)}` сообщений"
-        embed.add_field(name="Информация", value=info_text, inline=False)
+
+        embed = build_log_embed(
+            guild,
+            "Массовое удаление сообщений",
+            COMBAT_RED,
+            footer_text="Удалено",
+        )
+        embed.add_field(
+            name="Информация",
+            value=f"**Канал:** {channel.mention} (`{channel.name}`)\n**Удалено:** `{len(messages)}` сообщений",
+            inline=False,
+        )
         await send_log(guild, embed)
 
     @commands.Cog.listener()
@@ -164,14 +225,30 @@ class Audit(commands.Cog):
             return
 
         embed = build_log_embed(
-            after.guild, "Сообщение изменено", ACCENT_GOLD,
-            subject_name=after.author.name, subject_icon_url=after.author.display_avatar.url
+            after.guild,
+            "Сообщение изменено",
+            ACCENT_GOLD,
+            subject_icon_url=after.author.display_avatar.url,
         )
-        info_text = f"**Автор:** {format_user(after.author)}\n**Канал:** {after.channel.mention}\n**ID сообщения:** `{after.id}`"
-        embed.add_field(name="Информация", value=info_text, inline=False)
-        embed.add_field(name="Было", value=before.content[:1000] if before.content else "*[Не сохранено в кэше]*", inline=False)
-        embed.add_field(name="Стало", value=after.content[:1000] if after.content else "*[Пустое сообщение]*", inline=False)
-        
+        embed.add_field(
+            name="Информация",
+            value=(
+                f"**Автор:** {format_user(after.author)}\n"
+                f"**Канал:** {after.channel.mention} ([Перейти]({after.jump_url}))\n"
+                f"**ID сообщения:** `{after.id}`"
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="Было",
+            value=before.content[:1000] if before.content else "*[Не сохранено в кэше]*",
+            inline=False,
+        )
+        embed.add_field(
+            name="Стало",
+            value=after.content[:1000] if after.content else "*[Пустое сообщение]*",
+            inline=False,
+        )
         await send_log(after.guild, embed)
 
     @commands.Cog.listener()
@@ -183,13 +260,21 @@ class Audit(commands.Cog):
         if guild is None:
             return
 
-        embed = build_log_embed(guild, "Сообщение удалено", COMBAT_RED)
-        info_text = (
-            f"**Канал:** <#{payload.channel_id}>\n"
-            f"**ID сообщения:** `{payload.message_id}`\n"
-            "*Текст сообщения отсутствует в кэше.*"
+        embed = build_log_embed(
+            guild,
+            "Сообщение удалено",
+            COMBAT_RED,
+            footer_text="Удалено",
         )
-        embed.add_field(name="Информация", value=info_text, inline=False)
+        embed.add_field(
+            name="Информация",
+            value=(
+                f"**Канал:** <#{payload.channel_id}>\n"
+                f"**ID сообщения:** `{payload.message_id}`\n"
+                "*Текст сообщения отсутствует в кэше.*"
+            ),
+            inline=False,
+        )
         await send_log(guild, embed)
 
     @commands.Cog.listener()
@@ -210,14 +295,20 @@ class Audit(commands.Cog):
             return
 
         embed = build_log_embed(guild, "Сообщение изменено", ACCENT_GOLD)
-        info_text = (
-            f"**Автор:** <@{author_data.get('id', 0)}>\n"
-            f"**Канал:** <#{payload.channel_id}>\n"
-            f"**ID сообщения:** `{payload.message_id}`"
+        embed.add_field(
+            name="Информация",
+            value=(
+                f"**Автор:** <@{author_data.get('id', 0)}>\n"
+                f"**Канал:** <#{payload.channel_id}>\n"
+                f"**ID сообщения:** `{payload.message_id}`"
+            ),
+            inline=False,
         )
-        embed.add_field(name="Информация", value=info_text, inline=False)
-        embed.add_field(name="Новый текст", value=(data.get("content") or "*Пусто*")[:1000], inline=False)
-        
+        embed.add_field(
+            name="Новый текст",
+            value=(data.get("content") or "*Пусто*")[:1000],
+            inline=False,
+        )
         await send_log(guild, embed)
 
     @commands.Cog.listener()
@@ -236,6 +327,7 @@ class Audit(commands.Cog):
         age_days = (disnake.utils.utcnow() - member.created_at).days
         young = age_days < YOUNG_ACCOUNT_DAYS
         restored_roles: List[disnake.Role] = []
+        profile = None
 
         cfg = await api.get_guild_config(str(member.guild.id)) or {}
         security = cfg.get("security") or {}
@@ -276,23 +368,23 @@ class Audit(commands.Cog):
             if not verify_role or (profile and profile.get("isVerified")):
                 await send_welcome_card(member, cfg, extra_roles=restored_roles)
 
-        # Оформление лога
         embed = build_log_embed(
-            member.guild, "Участник присоединился", 
+            member.guild,
+            "Участник присоединился",
             COMBAT_RED if young else TACTICAL_GREEN,
-            subject_name=member.name, subject_icon_url=member.display_avatar.url
+            subject_icon_url=member.display_avatar.url,
         )
-        
         info_text = f"**Участник:** {format_user(member)}\n**Возраст аккаунта:** `{age_days} дн.`"
         if young:
             info_text += " ⚠️ **новый аккаунт**"
         embed.add_field(name="Информация", value=info_text, inline=False)
-        
+
         if restored_roles:
             roles_text = ", ".join(role.mention for role in restored_roles)[:1024]
             embed.add_field(name="Восстановленные роли", value=roles_text, inline=False)
-            
-        embed.add_field(name="Всего участников", value=f"`{member.guild.member_count}`", inline=True)
+
+        total_members = member.guild.member_count or len(member.guild.members)
+        embed.add_field(name="Всего участников", value=f"`{total_members}`", inline=True)
         await send_log(member.guild, embed)
 
         current_time = time.time()
@@ -312,7 +404,6 @@ class Audit(commands.Cog):
                 }
 
             self._last_raid_alert[member.guild.id] = now
-            
             alert = build_log_embed(member.guild, "ВОЗМОЖНЫЙ РЕЙД", COMBAT_RED)
             alert.add_field(
                 name="Информация",
@@ -321,26 +412,34 @@ class Audit(commands.Cog):
                     f"на сервер зашло `{len(joins)}` участников.\n"
                     "При необходимости ограничьте отправку сообщений командой `/модерация закрыть`."
                 ),
-                inline=False
+                inline=False,
             )
             await send_log(member.guild, alert)
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: disnake.Member):
         entry = await fetch_recent_audit_entry(member.guild, disnake.AuditLogAction.kick, target_id=member.id)
-        
-        if entry and entry.user and entry.user.id != self.bot.user.id:
+
+        if entry and entry.user:
+            # Если кикнул сам бот (ловушка, /модерация кик, автокик), событие уже залогировано модулем
+            if entry.user.id == self._bot_id:
+                return
+
             embed = build_log_embed(
-                member.guild, "Участник исключён", COMBAT_RED,
-                subject_name=member.name, subject_icon_url=member.display_avatar.url
+                member.guild,
+                "Участник исключён",
+                COMBAT_RED,
+                subject_icon_url=member.display_avatar.url,
             )
             embed.add_field(name="Информация", value=f"**Участник:** {format_user(member)}", inline=False)
             embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
             embed.add_field(name="Причина", value=entry.reason or "Не указана", inline=False)
         else:
             embed = build_log_embed(
-                member.guild, "Участник покинул сервер", disnake.Color.dark_grey(),
-                subject_name=member.name, subject_icon_url=member.display_avatar.url
+                member.guild,
+                "Участник покинул сервер",
+                disnake.Color.dark_grey(),
+                subject_icon_url=member.display_avatar.url,
             )
             embed.add_field(name="Информация", value=f"**Участник:** {format_user(member)}", inline=False)
 
@@ -349,39 +448,43 @@ class Audit(commands.Cog):
     @commands.Cog.listener()
     async def on_member_ban(self, guild: disnake.Guild, user: disnake.User):
         entry = await fetch_recent_audit_entry(guild, disnake.AuditLogAction.ban, target_id=user.id)
-        if entry and entry.user and entry.user.id == self.bot.user.id:
+        if entry and entry.user and entry.user.id == self._bot_id:
             return
 
         embed = build_log_embed(
-            guild, "Участник заблокирован", COMBAT_RED,
-            subject_name=user.name, subject_icon_url=user.display_avatar.url
+            guild,
+            "Участник заблокирован",
+            COMBAT_RED,
+            subject_icon_url=user.display_avatar.url,
         )
         embed.add_field(name="Информация", value=f"**Пользователь:** {format_user(user)}", inline=False)
-        
+
         if entry and entry.user:
             embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
         if entry and entry.reason:
             embed.add_field(name="Причина", value=entry.reason, inline=False)
-            
+
         await send_log(guild, embed)
 
     @commands.Cog.listener()
     async def on_member_unban(self, guild: disnake.Guild, user: disnake.User):
         entry = await fetch_recent_audit_entry(guild, disnake.AuditLogAction.unban, target_id=user.id)
-        if entry and entry.user and entry.user.id == self.bot.user.id:
+        if entry and entry.user and entry.user.id == self._bot_id:
             return
 
         embed = build_log_embed(
-            guild, "Участник разблокирован", TACTICAL_GREEN,
-            subject_name=user.name, subject_icon_url=user.display_avatar.url
+            guild,
+            "Участник разблокирован",
+            TACTICAL_GREEN,
+            subject_icon_url=user.display_avatar.url,
         )
         embed.add_field(name="Информация", value=f"**Пользователь:** {format_user(user)}", inline=False)
-        
+
         if entry and entry.user:
             embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
         if entry and entry.reason:
             embed.add_field(name="Причина", value=entry.reason, inline=False)
-            
+
         await send_log(guild, embed)
 
     @commands.Cog.listener()
@@ -391,38 +494,49 @@ class Audit(commands.Cog):
 
         if before.nick != after.nick:
             embed = build_log_embed(
-                after.guild, "Никнейм изменён", ACCENT_GOLD,
-                subject_name=after.name, subject_icon_url=after.display_avatar.url
+                after.guild,
+                "Никнейм изменён",
+                ACCENT_GOLD,
+                subject_icon_url=after.display_avatar.url,
             )
             embed.add_field(name="Информация", value=f"**Участник:** {format_user(after)}", inline=False)
             embed.add_field(
-                name="Никнейм", 
-                value=f"`{before.nick or before.name}` ➔ `{after.nick or after.name}`", 
-                inline=False
+                name="Никнейм",
+                value=f"`{before.nick or before.name}` ➔ `{after.nick or after.name}`",
+                inline=False,
             )
             await send_log(after.guild, embed)
 
         if before.current_timeout != after.current_timeout:
-            entry = await fetch_recent_audit_entry(after.guild, disnake.AuditLogAction.member_update, target_id=after.id)
-            moderator = format_user(entry.user) if entry and entry.user else "`Неизвестно`"
-            
-            if after.current_timeout and after.current_timeout > disnake.utils.utcnow():
-                embed = build_log_embed(
-                    after.guild, "Выдан таймаут", ACCENT_GOLD,
-                    subject_name=after.name, subject_icon_url=after.display_avatar.url
-                )
-                embed.add_field(name="Информация", value=f"**Участник:** {format_user(after)}", inline=False)
-                embed.add_field(name="Модератор", value=moderator, inline=False)
-                embed.add_field(name="До", value=disnake.utils.format_dt(after.current_timeout, style="f"), inline=False)
-                await send_log(after.guild, embed)
-            elif before.current_timeout and after.current_timeout is None:
-                embed = build_log_embed(
-                    after.guild, "Таймаут снят", TACTICAL_GREEN,
-                    subject_name=after.name, subject_icon_url=after.display_avatar.url
-                )
-                embed.add_field(name="Информация", value=f"**Участник:** {format_user(after)}", inline=False)
-                embed.add_field(name="Модератор", value=moderator, inline=False)
-                await send_log(after.guild, embed)
+            entry = await fetch_recent_audit_entry(
+                after.guild,
+                disnake.AuditLogAction.member_update,
+                target_id=after.id,
+            )
+            if not (entry and entry.user and entry.user.id == self._bot_id):
+                moderator = format_user(entry.user) if entry and entry.user else "`Неизвестно`"
+
+                if after.current_timeout and after.current_timeout > disnake.utils.utcnow():
+                    embed = build_log_embed(
+                        after.guild,
+                        "Выдан таймаут",
+                        ACCENT_GOLD,
+                        subject_icon_url=after.display_avatar.url,
+                    )
+                    embed.add_field(name="Информация", value=f"**Участник:** {format_user(after)}", inline=False)
+                    embed.add_field(name="Модератор", value=moderator, inline=False)
+                    embed.add_field(name="До", value=disnake.utils.format_dt(after.current_timeout, style="f"), inline=False)
+                    await send_log(after.guild, embed)
+                elif before.current_timeout and after.current_timeout is None:
+                    embed = build_log_embed(
+                        after.guild,
+                        "Таймаут снят",
+                        TACTICAL_GREEN,
+                        subject_icon_url=after.display_avatar.url,
+                    )
+                    embed.add_field(name="Информация", value=f"**Участник:** {format_user(after)}", inline=False)
+                    embed.add_field(name="Модератор", value=moderator, inline=False)
+                    await send_log(after.guild, embed)
 
         if before.roles != after.roles:
             added_roles = [r for r in after.roles if r not in before.roles and not r.is_default()]
@@ -440,20 +554,27 @@ class Audit(commands.Cog):
                 [str(role.id) for role in added_roles],
                 [str(role.id) for role in removed_roles],
             )
-            
+
             embed = build_log_embed(
-                after.guild, "Роли обновлены", BRAND_COLOR,
-                subject_name=after.name, subject_icon_url=after.display_avatar.url
+                after.guild,
+                "Роли обновлены",
+                BRAND_COLOR,
+                subject_icon_url=after.display_avatar.url,
             )
             embed.add_field(name="Информация", value=f"**Участник:** {format_user(after)}", inline=False)
-            
+
             if added_roles:
                 embed.add_field(name="Выданы", value=", ".join(r.mention for r in added_roles)[:1024], inline=False)
             if removed_roles:
                 embed.add_field(name="Сняты", value=", ".join(r.mention for r in removed_roles)[:1024], inline=False)
-                
-            entry = await fetch_recent_audit_entry(after.guild, disnake.AuditLogAction.member_role_update, target_id=after.id)
-            if entry and entry.user and entry.user.id != self.bot.user.id:
+
+            entry = await fetch_recent_audit_entry(
+                after.guild,
+                disnake.AuditLogAction.member_role_update,
+                target_id=after.id,
+                min_interval_seconds=AUDIT_ROLE_FETCH_COOLDOWN,
+            )
+            if entry and entry.user and entry.user.id != self._bot_id:
                 embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
 
             await send_log(after.guild, embed)
@@ -471,6 +592,7 @@ class Audit(commands.Cog):
         if after.channel and str(after.channel.id) == generator_id:
             return
 
+        footer_text = "Обновлено"
         if before.channel is None and after.channel is not None:
             title = "Подключение к голосовому каналу"
             info_text = f"**Участник:** {format_user(member)}\n**Канал:** {after.channel.mention} (`{after.channel.name}`)"
@@ -484,6 +606,7 @@ class Audit(commands.Cog):
                 title = "Создана приватная комната"
                 info_text = f"**Владелец:** {format_user(member)}\n**Канал:** {after.channel.mention} (`{after.channel.name}`)"
                 color = TACTICAL_GREEN
+                footer_text = "Создано"
             else:
                 title = "Смена голосового канала"
                 info_text = f"**Участник:** {format_user(member)}\n**Из:** {before.channel.mention} ➔ **В:** {after.channel.mention}"
@@ -492,11 +615,13 @@ class Audit(commands.Cog):
             return
 
         embed = build_log_embed(
-            member.guild, title, color,
-            subject_name=member.name, subject_icon_url=member.display_avatar.url
+            member.guild,
+            title,
+            color,
+            subject_icon_url=member.display_avatar.url,
+            footer_text=footer_text,
         )
         embed.add_field(name="Информация", value=info_text, inline=False)
-        
         await send_log(member.guild, embed)
 
     async def _is_stats_channel(self, guild_id: int, channel_id: int) -> bool:
@@ -520,17 +645,20 @@ class Audit(commands.Cog):
             return
 
         entry = await fetch_recent_audit_entry(channel.guild, disnake.AuditLogAction.channel_create, target_id=channel.id)
-        embed = build_log_embed(channel.guild, "Канал создан", TACTICAL_GREEN)
-        
-        channel_type = "💬 Текстовый" if isinstance(channel, disnake.TextChannel) else "🔈 Голосовой" if isinstance(channel, disnake.VoiceChannel) else "📁 Категория"
-        
+        embed = build_log_embed(
+            channel.guild,
+            "Канал создан",
+            TACTICAL_GREEN,
+            footer_text="Создано",
+        )
+
         info_text = f"**Название:** `{channel.name}`\n**ID:** `{channel.id}`"
         if channel.category:
             info_text += f"\n**Категория:** `{channel.category.name}`"
-            
+
         embed.add_field(name="Информация", value=info_text, inline=False)
-        embed.add_field(name="Тип", value=channel_type, inline=False)
-        
+        embed.add_field(name="Тип", value=_channel_type_label(channel), inline=False)
+
         if entry and entry.user:
             embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
 
@@ -547,17 +675,20 @@ class Audit(commands.Cog):
             return
 
         entry = await fetch_recent_audit_entry(channel.guild, disnake.AuditLogAction.channel_delete, target_id=channel.id)
-        embed = build_log_embed(channel.guild, "Канал удалён", COMBAT_RED)
-        
-        channel_type = "💬 Текстовый" if isinstance(channel, disnake.TextChannel) else "🔈 Голосовой" if isinstance(channel, disnake.VoiceChannel) else "📁 Категория"
-        
-        embed.add_field(
-            name="Информация", 
-            value=f"**Название:** `{channel.name}`\n**ID:** `{channel.id}`", 
-            inline=False
+        embed = build_log_embed(
+            channel.guild,
+            "Канал удалён",
+            COMBAT_RED,
+            footer_text="Удалено",
         )
-        embed.add_field(name="Тип", value=channel_type, inline=False)
-        
+
+        embed.add_field(
+            name="Информация",
+            value=f"**Название:** `{channel.name}`\n**ID:** `{channel.id}`",
+            inline=False,
+        )
+        embed.add_field(name="Тип", value=_channel_type_label(channel), inline=False)
+
         if entry and entry.user:
             embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
 
@@ -578,16 +709,16 @@ class Audit(commands.Cog):
         if not changes:
             return
 
-        # Точная копия стиля со скриншота
         embed = build_log_embed(after.guild, "Канал обновлён", BRAND_COLOR)
-        
-        info_text = "\n".join(changes) + f"\n**ID:** `{after.id}`"
-        embed.add_field(name="Информация", value=info_text, inline=False)
-        
-        channel_type = "💬 Текстовый" if isinstance(after, disnake.TextChannel) else "🔈 Голосовой" if isinstance(after, disnake.VoiceChannel) else "📁 Категория"
-        embed.add_field(name="Тип", value=channel_type, inline=False)
-        
-        entry = await fetch_recent_audit_entry(after.guild, disnake.AuditLogAction.channel_update, target_id=after.id)
+        embed.add_field(name="Информация", value="\n".join(changes) + f"\n**ID:** `{after.id}`", inline=False)
+        embed.add_field(name="Тип", value=_channel_type_label(after), inline=False)
+
+        entry = await fetch_recent_audit_entry(
+            after.guild,
+            disnake.AuditLogAction.channel_update,
+            target_id=after.id,
+            min_interval_seconds=1.5,
+        )
         if entry and entry.user:
             embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
 
@@ -596,28 +727,44 @@ class Audit(commands.Cog):
     @commands.Cog.listener()
     async def on_guild_role_create(self, role: disnake.Role):
         entry = await fetch_recent_audit_entry(role.guild, disnake.AuditLogAction.role_create, target_id=role.id)
-        embed = build_log_embed(role.guild, "Роль создана", TACTICAL_GREEN)
-        
-        info_text = f"**Роль:** {role.mention}\n**Название:** `{role.name}`\n**ID:** `{role.id}`"
-        embed.add_field(name="Информация", value=info_text, inline=False)
+        embed = build_log_embed(
+            role.guild,
+            "Роль создана",
+            TACTICAL_GREEN,
+            footer_text="Создано",
+        )
+
+        embed.add_field(
+            name="Информация",
+            value=f"**Роль:** {role.mention}\n**Название:** `{role.name}`\n**ID:** `{role.id}`",
+            inline=False,
+        )
         embed.add_field(name="Цвет", value=f"`{role.color}`", inline=True)
-        
+
         if entry and entry.user:
             embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
-            
+
         await send_log(role.guild, embed)
 
     @commands.Cog.listener()
     async def on_guild_role_delete(self, role: disnake.Role):
         entry = await fetch_recent_audit_entry(role.guild, disnake.AuditLogAction.role_delete, target_id=role.id)
-        embed = build_log_embed(role.guild, "Роль удалена", COMBAT_RED)
-        
-        info_text = f"**Бывшее название:** `{role.name}`\n**ID:** `{role.id}`"
-        embed.add_field(name="Информация", value=info_text, inline=False)
-        
+        embed = build_log_embed(
+            role.guild,
+            "Роль удалена",
+            COMBAT_RED,
+            footer_text="Удалено",
+        )
+
+        embed.add_field(
+            name="Информация",
+            value=f"**Бывшее название:** `{role.name}`\n**ID:** `{role.id}`",
+            inline=False,
+        )
+
         if entry and entry.user:
             embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
-            
+
         await send_log(role.guild, embed)
 
 
