@@ -31,9 +31,9 @@ def format_ru_time(dt: datetime.datetime) -> str:
     time_str = dt.strftime("%H:%M")
     
     if delta_days == 0:
-        return f"Сегодня, в {time_str}"
+        return f"Сегодня в {time_str}"
     elif delta_days == 1:
-        return f"Вчера, в {time_str}"
+        return f"Вчера в {time_str}"
     else:
         return f"{dt.strftime('%d.%m.%Y')}, в {time_str}"
 
@@ -46,7 +46,7 @@ def format_user(user: disnake.User | disnake.Member | None) -> str:
     return f"{user.mention} ( {name} / {user.id} )"
 
 def build_jeggy_embed(title: str, color: disnake.Color, thumbnail_url: str = None) -> disnake.Embed:
-    """Создает эмбед в стиле JeggyBot с чистым футером без <t:...>"""
+    
     embed = disnake.Embed(
         title=title,
         color=color
@@ -57,7 +57,7 @@ def build_jeggy_embed(title: str, color: disnake.Color, thumbnail_url: str = Non
     now = datetime.datetime.now(datetime.timezone.utc)
     time_str = format_ru_time(now)
     
-    embed.set_footer(text=f"Обновлено • {time_str} • {UNIFIED_FOOTER}")
+    embed.set_footer(text=f"Обновлено • {time_str}")
     return embed
 
 # -----------------------------------------
