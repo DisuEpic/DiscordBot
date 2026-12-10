@@ -472,11 +472,11 @@ class Audit(commands.Cog):
             return
 
         if before.channel is None and after.channel is not None:
-            title = "Подключение к голосу"
+            title = "Подключение к голосовому каналу"
             info_text = f"**Участник:** {format_user(member)}\n**Канал:** {after.channel.mention} (`{after.channel.name}`)"
             color = TACTICAL_GREEN
         elif before.channel is not None and after.channel is None:
-            title = "Отключение от голоса"
+            title = "Отключение от голосового канала"
             info_text = f"**Участник:** {format_user(member)}\n**Канал:** {before.channel.mention} (`{before.channel.name}`)"
             color = disnake.Color.dark_grey()
         elif before.channel is not None and after.channel is not None:

@@ -22,27 +22,19 @@ _log_buffers: Dict[int, deque] = {}
 _log_flush_tasks: Dict[int, asyncio.Task] = {}
 _webhook_cache: Dict[int, Tuple[float, Optional[disnake.Webhook]]] = {}
 
-MSK_TZ = datetime.timezone(datetime.timedelta(hours=3))
-
 def format_ru_time(dt: datetime.datetime) -> str:
-    """Форматирует время в МСК в красивую строку на русском"""
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=datetime.timezone.utc)
-        
-    # Переводим в московское время
-    dt_msk = dt.astimezone(MSK_TZ)
-    now_msk = datetime.datetime.now(MSK_TZ)
+    """Форматирует время (без жесткой привязки к МСК)"""
+    now = datetime.datetime.now()
     
-    # Считаем разницу в днях по МСК
-    delta_days = (now_msk.date() - dt_msk.date()).days
-    time_str = dt_msk.strftime("%H:%M")
+    delta_days = (now.date() - dt.date()).days
+    time_str = dt.strftime("%H:%M")
     
     if delta_days == 0:
-        return f"Сегодня в {time_str}"
+        return f"Сегодня, в {time_str}"
     elif delta_days == 1:
-        return f"Вчера в {time_str}"
+        return f"Вчера, в {time_str}"
     else:
-        return f"{dt_msk.strftime('%d.%m.%Y')} в {time_str}"
+        return f"{dt.strftime('%d.%m.%Y')}, в {time_str}"
 
 def format_user(user: disnake.User | disnake.Member | None) -> str:
     """Форматирует пользователя как @Упоминание ( Имя / ID )"""
@@ -60,18 +52,11 @@ def build_log_embed(
     subject_icon_url: str = None
 ) -> disnake.Embed:
     embed = disnake.Embed(title=title, color=color)
-    
-    # Строго справа ставим аватарку (участника или сервера)
     if subject_icon_url:
         embed.set_thumbnail(url=subject_icon_url)
     elif guild and guild.icon:
         embed.set_thumbnail(url=guild.icon.url)
-        
-    now = datetime.datetime.now(datetime.timezone.utc)
-    time_str = format_ru_time(now)
-    embed.set_footer(text=f"Обновлено • {time_str}")
     return embed
-
 # -----------------------------------------
 
 def _prune_webhook_cache(now: float):
@@ -121,6 +106,14 @@ async def _get_or_create_log_webhook(channel: disnake.TextChannel) -> Optional[d
 async def _send_embed_batch(channel: disnake.TextChannel, embeds: List[disnake.Embed]):
     if not embeds:
         return
+
+    now = disnake.utils.utcnow()
+    
+    time_str = disnake.utils.format_dt(now, style="f")
+    
+    # Ставим это в футер, как у Jeggy
+    for embed in embeds:
+        embed.set_footer(text=f"Обновлено • {time_str}")
 
     webhook = await _get_or_create_log_webhook(channel)
     if webhook is not None:
