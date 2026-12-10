@@ -45,18 +45,24 @@ def format_user(user: disnake.User | disnake.Member | None) -> str:
     name = f"{user.name}#{discriminator}" if discriminator != '0' else user.name
     return f"{user.mention} ( {name} / {user.id} )"
 
-def build_jeggy_embed(title: str, color: disnake.Color, thumbnail_url: str = None) -> disnake.Embed:
+def build_jeggy_embed(
+    guild: disnake.Guild, 
+    title: str, 
+    color: disnake.Color, 
+    subject_name: str = None, 
+    subject_icon_url: str = None
+) -> disnake.Embed:
+    """Создает эмбед в стиле JeggyBot. Аватарка строго справа."""
+    embed = disnake.Embed(title=title, color=color)
     
-    embed = disnake.Embed(
-        title=title,
-        color=color
-    )
-    if thumbnail_url:
-        embed.set_thumbnail(url=thumbnail_url)
-    
+    # Строго справа ставим аватарку (участника или сервера)
+    if subject_icon_url:
+        embed.set_thumbnail(url=subject_icon_url)
+    elif guild and guild.icon:
+        embed.set_thumbnail(url=guild.icon.url)
+        
     now = datetime.datetime.now(datetime.timezone.utc)
     time_str = format_ru_time(now)
-    
     embed.set_footer(text=f"Обновлено • {time_str}")
     return embed
 
@@ -116,7 +122,7 @@ async def _send_embed_batch(channel: disnake.TextChannel, embeds: List[disnake.E
             me = channel.guild.me
             await webhook.send(
                 embeds=embeds,
-                username="Mirei • Аудит",
+                username=me.name if me else None,
                 avatar_url=me.display_avatar.url if me else None,
             )
             return
