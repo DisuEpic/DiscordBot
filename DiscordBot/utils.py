@@ -1,5 +1,6 @@
 import asyncio
 import time
+import datetime
 import disnake
 from collections import deque
 from typing import Optional, List, Dict, Any, Tuple
@@ -17,15 +18,52 @@ MAX_LOG_BUFFER_PER_GUILD = 100
 MAX_WEBHOOK_CACHE_ENTRIES = 1000
 _WEBHOOK_CACHE_TTL = 600.0
 
-# Очередь батчинга логов: guild_id -> deque[(TextChannel, Embed)]
 _log_buffers: Dict[int, deque] = {}
 _log_flush_tasks: Dict[int, asyncio.Task] = {}
-# Кэш вебхуков: channel_id -> (timestamp, Webhook | None)
 _webhook_cache: Dict[int, Tuple[float, Optional[disnake.Webhook]]] = {}
 
+# --- Новые хелперы для стиля JeggyBot ---
+
+def format_ru_time(dt: datetime.datetime) -> str:
+    """Форматирует время в красивую строку на русском без тегов Discord"""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    delta_days = (now.date() - dt.date()).days
+    time_str = dt.strftime("%H:%M")
+    
+    if delta_days == 0:
+        return f"Сегодня, в {time_str}"
+    elif delta_days == 1:
+        return f"Вчера, в {time_str}"
+    else:
+        return f"{dt.strftime('%d.%m.%Y')}, в {time_str}"
+
+def format_user(user: disnake.User | disnake.Member | None) -> str:
+    """Форматирует пользователя как @Упоминание ( Имя / ID )"""
+    if not user:
+        return "`Неизвестно`"
+    discriminator = getattr(user, 'discriminator', '0')
+    name = f"{user.name}#{discriminator}" if discriminator != '0' else user.name
+    return f"{user.mention} ( {name} / {user.id} )"
+
+def build_jeggy_embed(title: str, color: disnake.Color, thumbnail_url: str = None) -> disnake.Embed:
+    """Создает эмбед в стиле JeggyBot с чистым футером без <t:...>"""
+    embed = disnake.Embed(
+        title=title,
+        color=color,
+        timestamp=disnake.utils.utcnow()
+    )
+    if thumbnail_url:
+        embed.set_thumbnail(url=thumbnail_url)
+    
+    now = datetime.datetime.now(datetime.timezone.utc)
+    time_str = format_ru_time(now)
+    
+    embed.set_footer(text=f"Обновлено • {time_str} • {UNIFIED_FOOTER}")
+    return embed
+
+# -----------------------------------------
 
 def _prune_webhook_cache(now: float):
-    """Удаляет устаревшие записи из кэша вебхуков, чтобы не тратить лишнюю ОЗУ."""
     if len(_webhook_cache) <= MAX_WEBHOOK_CACHE_ENTRIES:
         return
     expired = [cid for cid, (ts, _) in _webhook_cache.items() if (now - ts) >= _WEBHOOK_CACHE_TTL]

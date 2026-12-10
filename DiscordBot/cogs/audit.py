@@ -10,39 +10,12 @@ from config import (
     ACCENT_GOLD, COMBAT_RED, TACTICAL_GREEN, BRAND_COLOR, UNIFIED_FOOTER,
     RAID_WINDOW_SECONDS, RAID_JOIN_THRESHOLD, RAID_ALERT_COOLDOWN, YOUNG_ACCOUNT_DAYS,
 )
-from utils import send_log, send_welcome_card
+# Импортируем наши новые хелперы из utils
+from utils import send_log, send_welcome_card, build_jeggy_embed, format_user
 
 AUDIT_DELETE_FETCH_COOLDOWN = 2.5
 _audit_fetch_timestamps: Dict[Tuple[int, str], float] = {}
 
-
-# --- Хелперы для стиля JeggyBot ---
-
-def format_user(user: disnake.User | disnake.Member | None) -> str:
-    """Форматирует пользователя как @Упоминание ( Имя / ID )"""
-    if not user:
-        return "`Неизвестно`"
-    discriminator = getattr(user, 'discriminator', '0')
-    name = f"{user.name}#{discriminator}" if discriminator != '0' else user.name
-    return f"{user.mention} ( {name} / {user.id} )"
-
-
-def build_jeggy_embed(title: str, color: disnake.Color, thumbnail_url: str = None) -> disnake.Embed:
-    """Создает пустой эмбед с нужным заголовком и футером"""
-    embed = disnake.Embed(
-        title=title,
-        color=color,
-        timestamp=disnake.utils.utcnow()
-    )
-    if thumbnail_url:
-        embed.set_thumbnail(url=thumbnail_url)
-    
-    # Форматируем время как на скрине (например: "Вчера, в 21:53")
-    time_str = disnake.utils.format_dt(disnake.utils.utcnow(), style="f")
-    embed.set_footer(text=f"Обновлено • {time_str} • {UNIFIED_FOOTER}")
-    return embed
-
-# -----------------------------------
 
 def is_safe_to_restore_role(role: disnake.Role, bot_top_role: disnake.Role | None) -> bool:
     if role.is_default() or role.managed or (bot_top_role is not None and role >= bot_top_role):
