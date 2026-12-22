@@ -178,17 +178,17 @@ class Utility(commands.Cog):
         embed.add_field(name="Создан", value=guild.created_at.strftime("%d.%m.%Y"), inline=True)
         embed.add_field(
             name="Бусты",
-            value=f"Уровень: **{guild.premium_tier}** | Бустов: **{guild.premium_subscription_count or 0}**",
+            value=f"Уровень: **{guild.premium_tier}** • Бустов: **{guild.premium_subscription_count or 0}**",
             inline=True,
         )
         embed.add_field(
             name="Участники",
-            value=f"Всего: **{all_members}**\nЛюдей: **{humans}** | Ботов: **{bots}**",
+            value=f"Всего: **{all_members}**\nЛюдей: **{humans}** • Ботов: **{bots}**",
             inline=True,
         )
         embed.add_field(
             name="Онлайн-активность",
-            value=f"В сети: **{online}** | Отошли: **{idle}**\nНе беспокоить: **{dnd}** | Офлайн: **{offline}**",
+            value=f"В сети: **{online}** • Отошли: **{idle}**\nНе беспокоить: **{dnd}** • Офлайн: **{offline}**",
             inline=True,
         )
         embed.add_field(
@@ -485,7 +485,7 @@ class Utility(commands.Cog):
         )
         embed.add_field(
             name="Верификация",
-            value=f"Роль: {role}\nКапча: `{captcha}` | Автокик: `{auto_kick}`",
+            value=f"Роль: {role}\nКапча: `{captcha}` • Автокик: `{auto_kick}`",
             inline=False,
         )
         embed.add_field(
@@ -565,8 +565,8 @@ class Utility(commands.Cog):
         )
         auto_reply_chance = int(ai.get("autoReplyChance") or 0)
         ai_status = (
-            f"Включён | Провайдер: `{ai.get('provider') or 'auto'}` "
-            f"| Автоответы: `{auto_reply_chance}%`"
+            f"Включён • Провайдер: `{ai.get('provider') or 'auto'}` "
+            f"• Автоответы: `{auto_reply_chance}%`"
             if ai.get("enabled", True)
             else "Отключён"
         )

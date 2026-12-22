@@ -1,3 +1,5 @@
+import asyncio
+import datetime
 import time
 from collections import deque
 from typing import Dict, List, Optional, Tuple
@@ -21,6 +23,14 @@ from utils import build_log_embed, format_user, send_log, send_welcome_card
 
 AUDIT_DELETE_FETCH_COOLDOWN = 2.5
 AUDIT_ROLE_FETCH_COOLDOWN = 1.5
+
+# не логировать одиночные удаления старых некэшированных сообщений (старше N дней; 0 = не фильтровать)
+RAW_DELETE_MAX_AGE_DAYS = 14
+# Группировать подряд идущие некэшированные удаления в одном канале в 1 сводный лог
+RAW_DELETE_GROUP_WINDOW = 3.0
+# Максимальный возраст edited_timestamp для on_raw_message_edit (сек.)
+RAW_EDIT_MAX_AGE_SECONDS = 180.0
+
 _audit_fetch_timestamps: Dict[Tuple[int, str], float] = {}
 
 
@@ -93,10 +103,84 @@ class Audit(commands.Cog):
         self._recent_joins: Dict[int, deque] = {}
         self._last_raid_alert: Dict[int, float] = {}
         self._restoring_members: Dict[Tuple[int, int], float] = {}
+        self._recent_raw_edits: Dict[int, Tuple[str, float]] = {}
+        self._raw_delete_buffers: Dict[Tuple[int, int], List[Tuple[int, datetime.datetime]]] = {}
+        self._raw_delete_tasks: Dict[Tuple[int, int], asyncio.Task] = {}
+
+    def cog_unload(self):
+        for task in list(self._raw_delete_tasks.values()):
+            task.cancel()
+        self._raw_delete_tasks.clear()
+        self._raw_delete_buffers.clear()
 
     @property
     def _bot_id(self) -> Optional[int]:
         return self.bot.user.id if self.bot.user else None
+
+    async def _is_log_channel(self, guild_id: int, channel_id: int) -> bool:
+        cfg = await api.get_guild_config(str(guild_id))
+        log_ch_id = (cfg or {}).get("logChannelId")
+        return bool(log_ch_id and str(channel_id) == str(log_ch_id))
+
+    async def _flush_raw_deletes(self, key: Tuple[int, int]):
+        guild_id, channel_id = key
+        try:
+            await asyncio.sleep(RAW_DELETE_GROUP_WINDOW)
+            items = self._raw_delete_buffers.pop(key, [])
+            if not items:
+                return
+
+            guild = self.bot.get_guild(guild_id)
+            if guild is None:
+                return
+
+            if len(items) == 1:
+                msg_id, created_at = items[0]
+                embed = build_log_embed(
+                    guild,
+                    "Сообщение удалено",
+                    COMBAT_RED,
+                    footer_text="Удалено",
+                )
+                embed.add_field(
+                    name="Информация",
+                    value=(
+                        f"**Канал:** <#{channel_id}>\n"
+                        f"**ID сообщения:** `{msg_id}`\n"
+                        f"**Отправлено:** {disnake.utils.format_dt(created_at, style='f')}\n"
+                        "*Текст сообщения отсутствует в кэше.*"
+                    ),
+                    inline=False,
+                )
+            else:
+                preview_lines = [
+                    f"• `{msg_id}` ({disnake.utils.format_dt(created_at, style='d')})"
+                    for msg_id, created_at in items[:10]
+                ]
+                if len(items) > 10:
+                    preview_lines.append(f"• *и ещё {len(items) - 10} шт.*")
+
+                embed = build_log_embed(
+                    guild,
+                    "Массовое удаление сообщений",
+                    COMBAT_RED,
+                    footer_text="Удалено",
+                )
+                embed.add_field(
+                    name="Информация",
+                    value=(
+                        f"**Канал:** <#{channel_id}>\n"
+                        f"**Удалено (не в кэше):** `{len(items)}` сообщений\n"
+                        + "\n".join(preview_lines)
+                    ),
+                    inline=False,
+                )
+
+            await send_log(guild, embed)
+        except asyncio.CancelledError:
+            pass
+        finally:
+            self._raw_delete_tasks.pop(key, None)
 
     @commands.Cog.listener()
     async def on_message(self, message: disnake.Message):
@@ -161,6 +245,9 @@ class Audit(commands.Cog):
         if message.author.bot or not message.guild:
             return
 
+        if await self._is_log_channel(message.guild.id, message.channel.id):
+            return
+
         entry = await fetch_recent_audit_entry(
             message.guild,
             disnake.AuditLogAction.message_delete,
@@ -200,11 +287,15 @@ class Audit(commands.Cog):
         await send_log(message.guild, embed)
 
     @commands.Cog.listener()
-    async def on_bulk_message_delete(self, messages: List[disnake.Message]):
-        if not messages or not messages[0].guild:
+    async def on_raw_bulk_message_delete(self, payload: disnake.RawBulkMessageDeleteEvent):
+        if payload.guild_id is None:
             return
-        guild = messages[0].guild
-        channel = messages[0].channel
+        if await self._is_log_channel(payload.guild_id, payload.channel_id):
+            return
+
+        guild = self.bot.get_guild(payload.guild_id)
+        if guild is None:
+            return
 
         embed = build_log_embed(
             guild,
@@ -214,7 +305,7 @@ class Audit(commands.Cog):
         )
         embed.add_field(
             name="Информация",
-            value=f"**Канал:** {channel.mention} (`{channel.name}`)\n**Удалено:** `{len(messages)}` сообщений",
+            value=f"**Канал:** <#{payload.channel_id}>\n**Удалено:** `{len(payload.message_ids)}` сообщений",
             inline=False,
         )
         await send_log(guild, embed)
@@ -222,6 +313,8 @@ class Audit(commands.Cog):
     @commands.Cog.listener()
     async def on_message_edit(self, before: disnake.Message, after: disnake.Message):
         if after.author.bot or not after.guild or before.content == after.content:
+            return
+        if await self._is_log_channel(after.guild.id, after.channel.id):
             return
 
         embed = build_log_embed(
@@ -255,36 +348,61 @@ class Audit(commands.Cog):
     async def on_raw_message_delete(self, payload: disnake.RawMessageDeleteEvent):
         if payload.cached_message is not None or payload.guild_id is None:
             return
+        if await self._is_log_channel(payload.guild_id, payload.channel_id):
+            return
 
         guild = self.bot.get_guild(payload.guild_id)
         if guild is None:
             return
 
-        embed = build_log_embed(
-            guild,
-            "Сообщение удалено",
-            COMBAT_RED,
-            footer_text="Удалено",
-        )
-        embed.add_field(
-            name="Информация",
-            value=(
-                f"**Канал:** <#{payload.channel_id}>\n"
-                f"**ID сообщения:** `{payload.message_id}`\n"
-                "*Текст сообщения отсутствует в кэше.*"
-            ),
-            inline=False,
-        )
-        await send_log(guild, embed)
+        created_at = disnake.utils.snowflake_time(payload.message_id)
+        if RAW_DELETE_MAX_AGE_DAYS > 0:
+            age_days = (disnake.utils.utcnow() - created_at).total_seconds() / 86400.0
+            if age_days > RAW_DELETE_MAX_AGE_DAYS:
+                return
+
+        key = (payload.guild_id, payload.channel_id)
+        buf = self._raw_delete_buffers.setdefault(key, [])
+        if len(buf) < 100:
+            buf.append((payload.message_id, created_at))
+
+        task = self._raw_delete_tasks.get(key)
+        if task is None or task.done():
+            self._raw_delete_tasks[key] = asyncio.create_task(self._flush_raw_deletes(key))
 
     @commands.Cog.listener()
     async def on_raw_message_edit(self, payload: disnake.RawMessageUpdateEvent):
         if payload.cached_message is not None or payload.guild_id is None:
             return
+        if await self._is_log_channel(payload.guild_id, payload.channel_id):
+            return
 
         data = payload.data or {}
-        if not data.get("edited_timestamp") or "content" not in data:
+        edited_ts = data.get("edited_timestamp")
+        if not edited_ts or "content" not in data:
             return
+
+        # Отсекаем старые сообщения, у которых MESSAGE_UPDATE прилетел из-за пина, ветки или обновления embed-превью
+        try:
+            edited_dt = datetime.datetime.fromisoformat(edited_ts.replace("Z", "+00:00"))
+            if edited_dt.tzinfo is None:
+                edited_dt = edited_dt.replace(tzinfo=datetime.timezone.utc)
+            if abs((disnake.utils.utcnow() - edited_dt).total_seconds()) > RAW_EDIT_MAX_AGE_SECONDS:
+                return
+        except (ValueError, TypeError):
+            return
+
+        # Защита от повторного события с тем же edited_timestamp (например, авто-подгрузка превью ссылки)
+        now_mono = time.monotonic()
+        prev = self._recent_raw_edits.get(payload.message_id)
+        if prev and prev[0] == edited_ts and (now_mono - prev[1]) < 60.0:
+            return
+        if len(self._recent_raw_edits) > 1000:
+            self._recent_raw_edits = {
+                mid: val for mid, val in self._recent_raw_edits.items()
+                if (now_mono - val[1]) < 60.0
+            }
+        self._recent_raw_edits[payload.message_id] = (edited_ts, now_mono)
 
         author_data = data.get("author") or {}
         if author_data.get("bot"):
@@ -296,6 +414,7 @@ class Audit(commands.Cog):
 
         author_id = author_data.get("id")
         member = guild.get_member(int(author_id)) if author_id and str(author_id).isdigit() else None
+        jump_url = f"https://discord.com/channels/{payload.guild_id}/{payload.channel_id}/{payload.message_id}"
 
         embed = build_log_embed(
             guild,
@@ -307,7 +426,7 @@ class Audit(commands.Cog):
             name="Информация",
             value=(
                 f"**Автор:** <@{author_id or 0}>\n"
-                f"**Канал:** <#{payload.channel_id}>\n"
+                f"**Канал:** <#{payload.channel_id}> ([Перейти]({jump_url}))\n"
                 f"**ID сообщения:** `{payload.message_id}`"
             ),
             inline=False,
