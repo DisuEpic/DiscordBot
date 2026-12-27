@@ -287,6 +287,7 @@ class Levels(commands.Cog):
         self._cooldowns: Dict[Tuple[int, int], float] = {}
         self._last_channel: Dict[Tuple[int, int], int] = {}
         self._sync_tasks: Dict[int, asyncio.Task] = {}
+        self._startup_synced = False
 
         self.voice_xp_loop.start()
         self.flush_xp_loop.start()
@@ -297,6 +298,18 @@ class Levels(commands.Cog):
         for task in list(self._sync_tasks.values()):
             task.cancel()
         self._sync_tasks.clear()
+
+    @commands.Cog.listener()
+    async def on_ready(self):
+        if self._startup_synced:
+            return
+        self._startup_synced = True
+        await asyncio.sleep(3)
+        for guild in list(self.bot.guilds):
+            cfg = await api.get_guild_config(str(guild.id)) or {}
+            lvl_cfg = _normalize_levels_cfg(cfg.get("levels"))
+            if lvl_cfg["roleRewards"]:
+                self._schedule_reward_sync(guild, lvl_cfg["roleRewards"])
 
     def _queue_xp(
         self,
@@ -449,43 +462,63 @@ class Levels(commands.Cog):
     async def before_flush_xp_loop(self):
         await self.bot.wait_until_ready()
 
-    async def _grant_reward_roles(
-        self, guild: disnake.Guild, member: disnake.Member, level: int, rewards: Dict[str, str]
-    ) -> List[disnake.Role]:
+    @staticmethod
+    def _compute_reward_diff(
+        guild: disnake.Guild,
+        member: disnake.Member,
+        level: int,
+        rewards: Dict[str, str],
+    ) -> Tuple[Optional[disnake.Role], List[disnake.Role]]:
+        """Возвращает (высшая_новая_роль_или_None, старые_награды_для_снятия)."""
         if not rewards:
-            return []
-        bot_top_role = guild.me.top_role if guild.me else None
-        roles_to_add: List[disnake.Role] = []
-        for req_lvl_str, role_id_str in rewards.items():
-            if not (req_lvl_str.isdecimal() and role_id_str.isdecimal()):
-                continue
-            if level < int(req_lvl_str):
-                continue
-            role = guild.get_role(int(role_id_str))
-            if role and role not in member.roles and is_safe_to_restore_role(role, bot_top_role):
-                roles_to_add.append(role)
+            return None, []
 
-        if not roles_to_add:
-            return []
-        try:
-            await member.add_roles(*roles_to_add, reason=f"Награда за достижение {level} уровня")
-            return roles_to_add
-        except disnake.HTTPException:
-            return []
-
-    async def _sync_guild_rewards(self, guild: disnake.Guild, rewards: Dict[str, str]):
-        if not rewards:
-            return
         bot_top_role = guild.me.top_role if guild.me else None
-        safe_rewards: List[Tuple[int, disnake.Role]] = []
+        parsed: List[Tuple[int, disnake.Role]] = []
         for req_str, role_id_str in rewards.items():
             if not (req_str.isdecimal() and role_id_str.isdecimal()):
                 continue
             role = guild.get_role(int(role_id_str))
             if role and is_safe_to_restore_role(role, bot_top_role):
-                safe_rewards.append((int(req_str), role))
+                parsed.append((int(req_str), role))
 
-        if not safe_rewards:
+        if not parsed:
+            return None, []
+
+        earned = [(req_lvl, role) for req_lvl, role in parsed if level >= req_lvl]
+        target_role = max(earned, key=lambda item: item[0])[1] if earned else None
+
+        all_reward_roles = {role for _, role in parsed}
+        to_remove = [
+            role for role in member.roles
+            if role in all_reward_roles and role != target_role
+        ]
+        to_add = target_role if (target_role is not None and target_role not in member.roles) else None
+        return to_add, to_remove
+
+    async def _grant_reward_roles(
+        self, guild: disnake.Guild, member: disnake.Member, level: int, rewards: Dict[str, str]
+    ) -> List[disnake.Role]:
+        to_add, to_remove = self._compute_reward_diff(guild, member, level, rewards)
+        granted: List[disnake.Role] = []
+
+        if to_remove:
+            try:
+                await member.remove_roles(*to_remove, reason=f"Смена роли за достижение {level} уровня")
+            except disnake.HTTPException:
+                pass
+
+        if to_add is not None:
+            try:
+                await member.add_roles(to_add, reason=f"Награда за достижение {level} уровня")
+                granted.append(to_add)
+            except disnake.HTTPException:
+                pass
+
+        return granted
+
+    async def _sync_guild_rewards(self, guild: disnake.Guild, rewards: Dict[str, str]):
+        if not rewards:
             return
 
         page = 1
@@ -505,16 +538,25 @@ class Levels(commands.Cog):
                         continue
 
                     lvl = int(row.get("level") or 0)
-                    to_add = [
-                        role for req_lvl, role in safe_rewards
-                        if lvl >= req_lvl and role not in member.roles
-                    ]
-                    if to_add:
+                    to_add, to_remove = self._compute_reward_diff(guild, member, lvl, rewards)
+                    changed = False
+
+                    if to_remove:
                         try:
-                            await member.add_roles(*to_add, reason="Автосинхронизация наград за уровень")
-                            await asyncio.sleep(0.35)
+                            await member.remove_roles(*to_remove, reason="Автосинхронизация наград за уровень")
+                            changed = True
                         except disnake.HTTPException:
                             pass
+
+                    if to_add is not None:
+                        try:
+                            await member.add_roles(to_add, reason="Автосинхронизация наград за уровень")
+                            changed = True
+                        except disnake.HTTPException:
+                            pass
+
+                    if changed:
+                        await asyncio.sleep(0.35)
                 page += 1
                 await asyncio.sleep(0)
         except asyncio.CancelledError:
@@ -561,7 +603,7 @@ class Levels(commands.Cog):
         text = f"{member.mention} достиг **{new_level}** уровня."
         if granted:
             roles_str = ", ".join(r.mention for r in granted)
-            text += f"\nВыданы роли: {roles_str}"
+            text += f"\nНовая роль: {roles_str}"
 
         try:
             await target_channel.send(text, allowed_mentions=SAFE_MENTIONS)
