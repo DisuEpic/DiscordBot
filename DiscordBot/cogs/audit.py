@@ -18,6 +18,7 @@ from config import (
     TACTICAL_GREEN,
     UNIFIED_FOOTER,
     YOUNG_ACCOUNT_DAYS,
+    log,
 )
 from utils import (
     build_log_embed,
@@ -772,32 +773,50 @@ class Audit(commands.Cog):
         return any(str(stats.get(field)) == str(channel_id) for field in fields)
 
     @commands.Cog.listener()
-    async def on_guild_channel_create(self, channel: disnake.abc.GuildChannel):
-        if await self._is_stats_channel(channel.guild.id, channel.id):
-            return
-        voice_cog = self.bot.get_cog("VoiceHub")
-        if voice_cog and channel.id in getattr(voice_cog, "temp_channels", {}):
-            return
-
-        entry = await fetch_recent_audit_entry(channel.guild, disnake.AuditLogAction.channel_create, target_id=channel.id)
+    async def on_guild_role_delete(self, role: disnake.Role):
+        entry = await fetch_recent_audit_entry(role.guild, disnake.AuditLogAction.role_delete, target_id=role.id)
         embed = build_log_embed(
-            channel.guild,
-            "Канал создан",
-            TACTICAL_GREEN,
-            footer_text="Создано",
+            role.guild,
+            "Роль удалена",
+            COMBAT_RED,
+            footer_text="Удалено",
         )
-
-        info_text = f"**Название:** `{channel.name}`\n**ID:** `{channel.id}`"
-        if channel.category:
-            info_text += f"\n**Категория:** `{channel.category.name}`"
-
-        embed.add_field(name="Информация", value=info_text, inline=False)
-        embed.add_field(name="Тип", value=_channel_type_label(channel), inline=False)
-
+        embed.add_field(
+            name="Информация",
+            value=f"**Бывшее название:** `{role.name}`\n**ID:** `{role.id}`",
+            inline=False,
+        )
         if entry and entry.user:
             embed.add_field(name="Модератор", value=format_user(entry.user), inline=False)
+        await send_log(role.guild, embed)
 
-        await send_log(channel.guild, embed)
+        # Автоматическая очистка удалённой роли из базы данных и конфигов
+        guild_id = str(role.guild.id)
+        role_id_str = str(role.id)
+
+        # 1. Удаляем из каталога ролей по кнопкам
+        try:
+            await api.delete_role(guild_id, role_id_str)
+        except Exception:
+            pass
+
+        # 2. Удаляем из конфига сервера (роль верификации и награды уровней)
+        try:
+            cfg = await api.get_guild_config_for_update(guild_id)
+            if cfg:
+                sec = cfg.get("security") or {}
+                if str(sec.get("verificationRoleId")) == role_id_str:
+                    sec["verificationRoleId"] = None
+                    await api.update_security_config(guild_id, sec)
+
+                lvl = cfg.get("levels") or {}
+                rewards = dict(lvl.get("roleRewards") or {})
+                cleaned_rewards = {lvl_k: r_id for lvl_k, r_id in rewards.items() if str(r_id) != role_id_str}
+                if len(cleaned_rewards) != len(rewards):
+                    lvl["roleRewards"] = cleaned_rewards
+                    await api.update_levels_config(guild_id, lvl)
+        except Exception:
+            log.exception("Ошибка автоочистки удалённой роли %s из конфигов", role.id)
 
     @commands.Cog.listener()
     async def on_guild_channel_delete(self, channel: disnake.abc.GuildChannel):
