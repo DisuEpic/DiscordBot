@@ -119,11 +119,19 @@ def _extract_import_entries(data: Any, preserve_level: bool) -> List[Dict[str, A
         total_exp_raw = row.get("totalExp")
         if total_exp_raw is None:
             total_exp_raw = row.get("totalXp")
-        local_exp_raw = row.get("exp")
+
+        local_exp_raw = row.get("levelCurrentExp")
+        if local_exp_raw is None:
+            local_exp_raw = row.get("exp")
         if local_exp_raw is None:
             local_exp_raw = row.get("xp")
 
-        voice_minutes = safe_int(row.get("voiceMinutes") or row.get("voice_minutes") or 0)
+        # В JuniperBot voiceActivity хранится в миллисекундах
+        raw_voice_ms = row.get("voiceActivity")
+        if raw_voice_ms is not None:
+            voice_minutes = safe_int(raw_voice_ms) // 60000
+        else:
+            voice_minutes = safe_int(row.get("voiceMinutes") or row.get("voice_minutes") or 0)
 
         if preserve_level and has_level:
             local_xp = safe_int(local_exp_raw)
