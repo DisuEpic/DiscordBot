@@ -250,10 +250,10 @@ class BackendClient:
         return data if status == 200 and isinstance(data, dict) else None
 
     async def get_level_leaderboard(
-        self, guild_id: str, page: int = 1, limit: int = 10
+        self, guild_id: str, page: int = 1, limit: int = 10, sort: str = "xp"
     ) -> Optional[Dict[str, Any]]:
         status, data = await self._request(
-            "GET", f"/levels/{guild_id}/top?page={page}&limit={limit}"
+            "GET", f"/levels/{guild_id}/top?page={page}&limit={limit}&sort={sort}"
         )
         return data if status == 200 and isinstance(data, dict) else None
 

@@ -165,10 +165,19 @@ def _extract_import_entries(data: Any, preserve_level: bool) -> List[Dict[str, A
 
 
 class LeaderboardView(disnake.ui.View):
-    def __init__(self, bot: commands.Bot, guild: disnake.Guild, initial_data: Dict[str, Any]):
+    def __init__(
+        self,
+        bot: commands.Bot,
+        guild: disnake.Guild,
+        initial_data: Dict[str, Any],
+        caller_profile: Optional[Dict[str, Any]] = None,
+        sort: str = "xp",
+    ):
         super().__init__(timeout=180)
         self.bot = bot
         self.guild = guild
+        self.caller_profile = caller_profile
+        self.sort = sort
         self.page = int(initial_data.get("page") or 1)
         self.total_pages = max(1, int(initial_data.get("totalPages") or 1))
         self._sync_buttons()
@@ -176,6 +185,12 @@ class LeaderboardView(disnake.ui.View):
     def _sync_buttons(self):
         self.prev_btn.disabled = self.page <= 1
         self.next_btn.disabled = self.page >= self.total_pages
+        self.sort_xp_btn.style = (
+            disnake.ButtonStyle.primary if self.sort == "xp" else disnake.ButtonStyle.secondary
+        )
+        self.sort_voice_btn.style = (
+            disnake.ButtonStyle.primary if self.sort == "voice" else disnake.ButtonStyle.secondary
+        )
 
     async def build_embed(self, data: Dict[str, Any]) -> disnake.Embed:
         self.page = int(data.get("page") or 1)
@@ -186,44 +201,83 @@ class LeaderboardView(disnake.ui.View):
         total_users = int(data.get("totalUsers") or len(items))
         start_rank = (self.page - 1) * 10 + 1
 
-        lines = []
-        for idx, row in enumerate(items, start=start_rank):
-            uid = str(row.get("discordId", ""))
-            lvl = int(row.get("level") or 0)
-            total_xp = int(row.get("totalXp") or 0)
-            voice_str = format_voice_time(int(row.get("voiceMinutes") or 0))
-            name_str = await resolve_member_label(self.bot, self.guild, uid)
-            lines.append(
-                f"**{idx}.** {name_str} — Ур. **{lvl}** • `{total_xp:,}` XP • `{voice_str}`".replace(",", " ")
+        sort_label = "по голосовому онлайну" if self.sort == "voice" else "по опыту"
+        desc_lines = [f"Сортировка: **{sort_label}**"]
+        if self.caller_profile:
+            c_lvl = int(self.caller_profile.get("level") or 0)
+            c_xp = int(self.caller_profile.get("totalXp") or 0)
+            c_rank = self.caller_profile.get("rank")
+            rank_part = f"Твоё место: **#{c_rank}**" if c_rank else "Ты ещё не в рейтинге"
+            desc_lines.append(
+                f"{rank_part} • Ур. **{c_lvl}** • **{c_xp:,}** XP".replace(",", " ")
             )
 
         embed = disnake.Embed(
-            title=f"Таблица лидеров: {self.guild.name}",
-            description="\n".join(lines) if lines else "На этой странице пока нет записей.",
+            title=f"Рейтинг участников: {self.guild.name}",
+            description="\n".join(desc_lines),
             color=BRAND_COLOR,
         )
         if self.guild.icon:
             embed.set_thumbnail(url=self.guild.icon.url)
-        embed.set_footer(text=f"Страница {self.page}/{self.total_pages} • Всего участников: {total_users}")
+
+        if not items:
+            embed.add_field(
+                name="Список пуст",
+                value="На этой странице пока нет записей.",
+                inline=False,
+            )
+        else:
+            for idx, row in enumerate(items, start=start_rank):
+                uid = str(row.get("discordId", ""))
+                lvl = int(row.get("level") or 0)
+                total_xp = int(row.get("totalXp") or 0)
+                voice_str = format_voice_time(int(row.get("voiceMinutes") or 0))
+                name_str = await resolve_member_label(
+                    self.bot, self.guild, uid, prefer_mention=False, plain=True
+                )
+                xp_fmt = f"{total_xp:,}".replace(",", " ")
+                embed.add_field(
+                    name=f"#{idx} · {name_str}"[:256],
+                    value=f"Уровень: **{lvl}** • Опыт: **{xp_fmt}** • Войс: **{voice_str}**",
+                    inline=False,
+                )
+
+        embed.set_footer(text=f"Страница {self.page}/{self.total_pages} • Участников в рейтинге: {total_users}")
         return embed
 
-    async def _turn_page(self, inter: disnake.MessageInteraction, delta: int):
-        new_page = max(1, min(self.total_pages, self.page + delta))
+    async def _reload(self, inter: disnake.MessageInteraction, page: int, sort: str):
         await inter.response.defer()
-        data = await api.get_level_leaderboard(str(self.guild.id), page=new_page, limit=10)
+        data = await api.get_level_leaderboard(str(self.guild.id), page=page, limit=10, sort=sort)
         if not data:
             await inter.followup.send("API временно недоступно.", ephemeral=True)
             return
+        self.sort = sort
         embed = await self.build_embed(data)
         await inter.edit_original_response(embed=embed, view=self)
 
-    @disnake.ui.button(label="Назад", style=disnake.ButtonStyle.secondary)
+    @disnake.ui.button(label="Назад", style=disnake.ButtonStyle.secondary, row=0)
     async def prev_btn(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
-        await self._turn_page(inter, -1)
+        new_page = max(1, self.page - 1)
+        await self._reload(inter, new_page, self.sort)
 
-    @disnake.ui.button(label="Вперёд", style=disnake.ButtonStyle.secondary)
+    @disnake.ui.button(label="Вперёд", style=disnake.ButtonStyle.secondary, row=0)
     async def next_btn(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
-        await self._turn_page(inter, 1)
+        new_page = min(self.total_pages, self.page + 1)
+        await self._reload(inter, new_page, self.sort)
+
+    @disnake.ui.button(label="По опыту", style=disnake.ButtonStyle.primary, row=0)
+    async def sort_xp_btn(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
+        if self.sort == "xp":
+            await inter.response.defer()
+            return
+        await self._reload(inter, 1, "xp")
+
+    @disnake.ui.button(label="По войсу", style=disnake.ButtonStyle.secondary, row=0)
+    async def sort_voice_btn(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
+        if self.sort == "voice":
+            await inter.response.defer()
+            return
+        await self._reload(inter, 1, "voice")
 
 
 class Levels(commands.Cog):
@@ -511,14 +565,23 @@ class Levels(commands.Cog):
         page: int = commands.Param(
             name="страница", default=1, description="Номер страницы", ge=1, le=500
         ),
+        sort: str = commands.Param(
+            name="сортировка",
+            default="xp",
+            choices={"По опыту": "xp", "По войсу": "voice"},
+            description="Способ сортировки",
+        ),
     ):
         await inter.response.defer()
-        data = await api.get_level_leaderboard(str(inter.guild_id), page=page, limit=10)
+        data, caller_profile = await asyncio.gather(
+            api.get_level_leaderboard(str(inter.guild_id), page=page, limit=10, sort=sort),
+            api.get_level_profile(str(inter.guild_id), str(inter.author.id)),
+        )
         if not data:
             await inter.edit_original_response(content="API временно недоступно или рейтинг ещё пуст.")
             return
 
-        view = LeaderboardView(self.bot, inter.guild, data)
+        view = LeaderboardView(self.bot, inter.guild, data, caller_profile=caller_profile, sort=sort)
         embed = await view.build_embed(data)
         await inter.edit_original_response(embed=embed, view=view)
 

@@ -70,8 +70,10 @@ async def resolve_member_label(
     guild: Optional[disnake.Guild],
     user_id: int | str | None,
     mark_left: bool = True,
+    prefer_mention: bool = True,
+    plain: bool = False,
 ) -> str:
-    """Возвращает @упоминание, если участник на сервере, иначе кэшированный ник (вышел)."""
+    """Возвращает @упоминание или ник участника; если вышел — кэшированный ник (вышел)."""
     uid_str = str(user_id or "").strip()
     if not uid_str.isdecimal():
         return "Неизвестно"
@@ -80,30 +82,38 @@ async def resolve_member_label(
     if guild:
         member = guild.get_member(uid)
         if member:
-            return member.mention
+            if prefer_mention and not plain:
+                return member.mention
+            if plain:
+                return member.display_name
+            return f"**{disnake.utils.escape_markdown(member.display_name)}**"
 
     now = time.monotonic()
     cached = _resolved_user_cache.get(uid)
     if cached and (now - cached[0]) < _USER_CACHE_TTL:
-        name = cached[1]
-        return f"**{name}** *(вышел)*" if (mark_left and guild) else f"**{name}**"
+        raw_name = cached[1]
+    else:
+        user = bot.get_user(uid)
+        if user is None:
+            try:
+                user = await bot.fetch_user(uid)
+            except disnake.HTTPException:
+                suffix = " (вышел)" if (mark_left and guild) else ""
+                return f"{uid_str}{suffix}" if plain else f"`{uid_str}`" + (" *(вышел)*" if suffix else "")
 
-    user = bot.get_user(uid)
-    if user is None:
-        try:
-            user = await bot.fetch_user(uid)
-        except disnake.HTTPException:
-            return f"`{uid_str}` *(вышел)*" if (mark_left and guild) else f"`{uid_str}`"
-
-    safe_name = disnake.utils.escape_markdown(user.display_name or user.name)
-    if len(_resolved_user_cache) >= _MAX_USER_CACHE:
-        expired = [k for k, (ts, _) in _resolved_user_cache.items() if (now - ts) >= _USER_CACHE_TTL]
-        for k in expired:
-            _resolved_user_cache.pop(k, None)
+        raw_name = user.display_name or user.name
         if len(_resolved_user_cache) >= _MAX_USER_CACHE:
-            _resolved_user_cache.clear()
-    _resolved_user_cache[uid] = (now, safe_name)
+            expired = [k for k, (ts, _) in _resolved_user_cache.items() if (now - ts) >= _USER_CACHE_TTL]
+            for k in expired:
+                _resolved_user_cache.pop(k, None)
+            if len(_resolved_user_cache) >= _MAX_USER_CACHE:
+                _resolved_user_cache.clear()
+        _resolved_user_cache[uid] = (now, raw_name)
 
+    if plain:
+        return f"{raw_name} (вышел)" if (mark_left and guild) else raw_name
+
+    safe_name = disnake.utils.escape_markdown(raw_name)
     return f"**{safe_name}** *(вышел)*" if (mark_left and guild) else f"**{safe_name}**"
 
 
