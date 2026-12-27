@@ -56,13 +56,13 @@ def format_voice_time(minutes: int) -> str:
 
 
 def format_user(user: Optional[disnake.abc.User]) -> str:
-    """Форматирует пользователя как @Упоминание ( Имя / ID )."""
+    """Форматирует пользователя как @Упоминание (Имя / ID)."""
     if not user:
         return "`Неизвестно`"
     discriminator = getattr(user, "discriminator", "0")
     raw_name = f"{user.name}#{discriminator}" if discriminator and discriminator != "0" else user.name
     safe_name = disnake.utils.escape_markdown(raw_name)
-    return f"{user.mention} ( {safe_name} / `{user.id}` )"
+    return f"{user.mention} ({safe_name} / `{user.id}`)"
 
 
 async def resolve_member_label(
