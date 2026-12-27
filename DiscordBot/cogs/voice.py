@@ -381,7 +381,7 @@ class VoiceHub(commands.Cog):
 
         if after.channel and str(after.channel.id) == str(generator_id):
             generator = after.channel
-            overwrites = generator.overwrites
+            overwrites = dict(generator.overwrites)
             for target in (member, guild.me):
                 if target is None:
                     continue
@@ -405,10 +405,14 @@ class VoiceHub(commands.Cog):
                 room = await guild.create_voice_channel(
                     name=name,
                     category=generator.category,
-                    position=generator.position + 1,
                     overwrites=overwrites,
                     reason=f"Временная комната для {member}",
                 )
+                try:
+                    await room.move(after=generator, reason="Позиция под генератором комнат")
+                except disnake.HTTPException:
+                    pass
+
                 self.temp_channels[room.id] = member.id
                 try:
                     await member.move_to(room)
