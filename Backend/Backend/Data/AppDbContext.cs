@@ -16,6 +16,8 @@ public class AppDbContext : DbContext
     public DbSet<GuildVoiceConfig> GuildVoiceConfigs => Set<GuildVoiceConfig>();
     public DbSet<GuildAiConfig> GuildAiConfigs => Set<GuildAiConfig>();
     public DbSet<GuildStatsConfig> GuildStatsConfigs => Set<GuildStatsConfig>();
+    public DbSet<GuildLevelsConfig> GuildLevelsConfigs => Set<GuildLevelsConfig>();
+    public DbSet<UserLevel> UserLevels => Set<UserLevel>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -72,6 +74,11 @@ public class AppDbContext : DbContext
                 .HasForeignKey<GuildStatsConfig>(s => s.GuildId)
                 .HasPrincipalKey<GuildCoreConfig>(c => c.GuildId)
                 .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(c => c.Levels)
+                .WithOne()
+                .HasForeignKey<GuildLevelsConfig>(l => l.GuildId)
+                .HasPrincipalKey<GuildCoreConfig>(c => c.GuildId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<GuildSecurityConfig>(e =>
@@ -116,6 +123,20 @@ public class AppDbContext : DbContext
             e.Property(s => s.ChannelsChannelId).HasMaxLength(32);
             e.Property(s => s.RolesChannelId).HasMaxLength(32);
             e.Property(s => s.VoiceChannelId).HasMaxLength(32);
+        });
+        modelBuilder.Entity<GuildLevelsConfig>(e =>
+        {
+            e.HasKey(l => l.GuildId);
+            e.Property(l => l.GuildId).HasMaxLength(32);
+            e.Property(l => l.AnnounceChannelId).HasMaxLength(32);
+        });
+
+        modelBuilder.Entity<UserLevel>(e =>
+        {
+            e.Property(u => u.GuildId).HasMaxLength(32);
+            e.Property(u => u.DiscordId).HasMaxLength(32);
+            e.HasIndex(u => new { u.GuildId, u.DiscordId }).IsUnique();
+            e.HasIndex(u => new { u.GuildId, u.TotalXp });
         });
     }
 }

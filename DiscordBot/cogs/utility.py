@@ -508,6 +508,15 @@ class Utility(commands.Cog):
             ),
             inline=False,
         )
+        embed.add_field(
+            name="Опыт и уровни (/уровни)",
+            value=(
+                "• `/уровни ранг`, `/уровни топ` — уровень, прогресс и таблица лидеров\n"
+                "• `/уровни настроить`, `/уровни награда`, `/уровни игнор`\n"
+                "• `/уровни изменить`, `/уровни импорт_файл`"
+            ),
+            inline=False,
+        )
         embed.set_footer(text=UNIFIED_FOOTER)
         await inter.edit_original_response(embed=embed)
 

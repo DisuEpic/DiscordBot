@@ -26,6 +26,7 @@ public class GuildCoreConfig
     public GuildVoiceConfig? Voice { get; set; }
     public GuildAiConfig? Ai { get; set; }
     public GuildStatsConfig? Stats { get; set; }
+    public GuildLevelsConfig? Levels { get; set; }
 }
 
 public class GuildSecurityConfig
@@ -93,4 +94,28 @@ public class ReactionRole
     public required string Emoji { get; set; }
     public required string RoleId { get; set; }
     public required string Name { get; set; }
+}
+public class GuildLevelsConfig
+{
+    public required string GuildId { get; set; }
+    public bool Enabled { get; set; } = false;
+    public int XpMin { get; set; } = 15;
+    public int XpMax { get; set; } = 25;
+    public int CooldownSeconds { get; set; } = 60;
+    public int VoiceXpPerMinute { get; set; } = 5;
+    public string? AnnounceChannelId { get; set; }
+    public string? IgnoredChannelIdsJson { get; set; }
+    public string? RoleRewardsJson { get; set; }
+}
+
+public class UserLevel
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public required string GuildId { get; set; }
+    public required string DiscordId { get; set; }
+    public long TotalXp { get; set; } = 0;
+    public int Level { get; set; } = 0;
+    public int Messages { get; set; } = 0;
+    public int VoiceMinutes { get; set; } = 0;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

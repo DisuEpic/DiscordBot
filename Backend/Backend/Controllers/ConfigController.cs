@@ -71,16 +71,27 @@ public class ConfigController : ControllerBase
             c.Stats?.ChannelsChannelId,
             c.Stats?.RolesChannelId,
             c.Stats?.VoiceChannelId
+        ),
+        new LevelsConfigDto(
+            c.Levels?.Enabled ?? false,
+            c.Levels?.XpMin ?? 15,
+            c.Levels?.XpMax ?? 25,
+            c.Levels?.CooldownSeconds ?? 60,
+            c.Levels?.VoiceXpPerMinute ?? 5,
+            c.Levels?.AnnounceChannelId,
+            ReadIgnoredChannels(c.Levels?.IgnoredChannelIdsJson),
+            ReadRoleRewards(c.Levels?.RoleRewardsJson)
         )
     );
 
     private IQueryable<GuildCoreConfig> QueryFullConfig() =>
-        _context.GuildCoreConfigs
-            .Include(c => c.Security)
-            .Include(c => c.Welcome)
-            .Include(c => c.Voice)
-            .Include(c => c.Ai)
-            .Include(c => c.Stats);
+         _context.GuildCoreConfigs
+             .Include(c => c.Security)
+             .Include(c => c.Welcome)
+             .Include(c => c.Voice)
+             .Include(c => c.Ai)
+             .Include(c => c.Stats)
+             .Include(c => c.Levels);
 
     private async Task<GuildCoreConfig> EnsureCoreConfigExistsAsync(string guildId)
     {
@@ -94,6 +105,7 @@ public class ConfigController : ControllerBase
             if (core.Voice == null) { core.Voice = new GuildVoiceConfig { GuildId = guildId }; changed = true; }
             if (core.Ai == null) { core.Ai = new GuildAiConfig { GuildId = guildId }; changed = true; }
             if (core.Stats == null) { core.Stats = new GuildStatsConfig { GuildId = guildId }; changed = true; }
+            if (core.Levels == null) { core.Levels = new GuildLevelsConfig { GuildId = guildId }; changed = true; }
 
             if (changed)
                 await _context.SaveChangesAsync();
@@ -108,7 +120,8 @@ public class ConfigController : ControllerBase
             Welcome = new GuildWelcomeConfig { GuildId = guildId },
             Voice = new GuildVoiceConfig { GuildId = guildId },
             Ai = new GuildAiConfig { GuildId = guildId },
-            Stats = new GuildStatsConfig { GuildId = guildId }
+            Stats = new GuildStatsConfig { GuildId = guildId },
+            Levels = new GuildLevelsConfig { GuildId = guildId }
         };
 
         _context.GuildCoreConfigs.Add(newCore);
@@ -293,6 +306,19 @@ public class ConfigController : ControllerBase
         await _context.SaveChangesAsync();
         return SaveCacheAndReturnOk(core);
     }
+    private static List<string> ReadIgnoredChannels(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new List<string>();
+        try { return JsonSerializer.Deserialize<List<string>>(json) ?? new List<string>(); }
+        catch { return new List<string>(); }
+    }
+
+    private static Dictionary<string, string> ReadRoleRewards(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new Dictionary<string, string>();
+        try { return JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new Dictionary<string, string>(); }
+        catch { return new Dictionary<string, string>(); }
+    }
     private static AutomodScopeDto? ReadAutomodScope(string? value) =>
     value is null ? null : JsonSerializer.Deserialize<AutomodScopeDto>(value);
 
@@ -374,6 +400,50 @@ public class ConfigController : ControllerBase
         await _context.SaveChangesAsync();
         return SaveCacheAndReturnOk(core);
     }
+    [HttpPut("{guildId}/levels")]
+    public async Task<IActionResult> UpdateLevels(string guildId, [FromBody] UpdateLevelsConfigRequest request)
+    {
+        if (!Snowflake.IsValid(guildId))
+            return BadRequest(new { message = "Некорректный GuildId." });
+
+        if (!Snowflake.TryNormalizeOptional(request.AnnounceChannelId, out var announceId))
+            return BadRequest(new { message = "Некорректный формат AnnounceChannelId." });
+
+        var ignoredIds = (request.IgnoredChannelIds ?? new List<string>())
+            .Where(Snowflake.IsValid)
+            .Distinct()
+            .Take(100)
+            .ToList();
+
+        var roleRewards = new Dictionary<string, string>();
+        if (request.RoleRewards != null)
+        {
+            foreach (var (lvlKey, roleId) in request.RoleRewards)
+            {
+                if (int.TryParse(lvlKey, out var lvl) && lvl is >= 1 and <= 1000 && Snowflake.IsValid(roleId))
+                    roleRewards[lvl.ToString()] = roleId.Trim();
+            }
+        }
+
+        var xpMin = Math.Clamp(request.XpMin ?? 15, 1, 1000);
+        var xpMax = Math.Clamp(request.XpMax ?? 25, 1, 1000);
+        if (xpMin > xpMax) (xpMin, xpMax) = (xpMax, xpMin);
+
+        var core = await EnsureCoreConfigExistsAsync(guildId);
+        var levels = core.Levels!;
+
+        levels.Enabled = request.Enabled ?? false;
+        levels.XpMin = xpMin;
+        levels.XpMax = xpMax;
+        levels.CooldownSeconds = Math.Clamp(request.CooldownSeconds ?? 60, 5, 3600);
+        levels.VoiceXpPerMinute = Math.Clamp(request.VoiceXpPerMinute ?? 5, 0, 500);
+        levels.AnnounceChannelId = announceId;
+        levels.IgnoredChannelIdsJson = JsonSerializer.Serialize(ignoredIds);
+        levels.RoleRewardsJson = JsonSerializer.Serialize(roleRewards);
+
+        await _context.SaveChangesAsync();
+        return SaveCacheAndReturnOk(core);
+    }
     [HttpPost("{guildId}/reset")]
     public async Task<IActionResult> ResetConfig(string guildId)
     {
@@ -412,6 +482,15 @@ public class ConfigController : ControllerBase
         core.Stats.ChannelsChannelId = null;
         core.Stats.RolesChannelId = null;
         core.Stats.VoiceChannelId = null;
+
+        core.Levels!.Enabled = false;
+        core.Levels.XpMin = 15;
+        core.Levels.XpMax = 25;
+        core.Levels.CooldownSeconds = 60;
+        core.Levels.VoiceXpPerMinute = 5;
+        core.Levels.AnnounceChannelId = null;
+        core.Levels.IgnoredChannelIdsJson = null;
+        core.Levels.RoleRewardsJson = null;
 
         await _context.SaveChangesAsync();
         return SaveCacheAndReturnOk(core);

@@ -85,6 +85,42 @@ namespace DiscordBot_API.Migrations
                     b.ToTable("GuildCoreConfigs");
                 });
 
+            modelBuilder.Entity("DiscordBot_API.Models.GuildLevelsConfig", b =>
+                {
+                    b.Property<string>("GuildId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("AnnounceChannelId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("CooldownSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("IgnoredChannelIdsJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("RoleRewardsJson")
+                        .HasColumnType("text");
+
+                    b.Property<int>("VoiceXpPerMinute")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("XpMax")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("XpMin")
+                        .HasColumnType("integer");
+
+                    b.HasKey("GuildId");
+
+                    b.ToTable("GuildLevelsConfigs");
+                });
+
             modelBuilder.Entity("DiscordBot_API.Models.GuildSecurityConfig", b =>
                 {
                     b.Property<string>("GuildId")
@@ -291,11 +327,62 @@ namespace DiscordBot_API.Migrations
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("DiscordBot_API.Models.UserLevel", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DiscordId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("GuildId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Messages")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("TotalXp")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("VoiceMinutes")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GuildId", "DiscordId")
+                        .IsUnique();
+
+                    b.HasIndex("GuildId", "TotalXp");
+
+                    b.ToTable("UserLevels");
+                });
+
             modelBuilder.Entity("DiscordBot_API.Models.GuildAiConfig", b =>
                 {
                     b.HasOne("DiscordBot_API.Models.GuildCoreConfig", null)
                         .WithOne("Ai")
                         .HasForeignKey("DiscordBot_API.Models.GuildAiConfig", "GuildId")
+                        .HasPrincipalKey("DiscordBot_API.Models.GuildCoreConfig", "GuildId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DiscordBot_API.Models.GuildLevelsConfig", b =>
+                {
+                    b.HasOne("DiscordBot_API.Models.GuildCoreConfig", null)
+                        .WithOne("Levels")
+                        .HasForeignKey("DiscordBot_API.Models.GuildLevelsConfig", "GuildId")
                         .HasPrincipalKey("DiscordBot_API.Models.GuildCoreConfig", "GuildId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -344,6 +431,8 @@ namespace DiscordBot_API.Migrations
             modelBuilder.Entity("DiscordBot_API.Models.GuildCoreConfig", b =>
                 {
                     b.Navigation("Ai");
+
+                    b.Navigation("Levels");
 
                     b.Navigation("Security");
 

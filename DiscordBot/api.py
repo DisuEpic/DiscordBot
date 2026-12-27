@@ -219,12 +219,63 @@ class BackendClient:
             return True
         return False
 
+    async def update_levels_config(self, guild_id: str, payload: Dict[str, Any]) -> bool:
+        status, data = await self._request("PUT", f"/config/{guild_id}/levels", json=payload)
+        if status == 200:
+            self._update_cache(guild_id, data)
+            return True
+        return False
+
     async def reset_guild_config(self, guild_id: str) -> bool:
         status, data = await self._request("POST", f"/config/{guild_id}/reset")
         if status == 200:
             self._update_cache(guild_id, data)
             return True
         return False
+
+    # --- СИСТЕМА ОПЫТА И УРОВНЕЙ ---
+
+    async def add_xp_batch(
+        self, guild_id: str, entries: List[Dict[str, Any]]
+    ) -> Optional[List[Dict[str, Any]]]:
+        status, data = await self._request("POST", f"/levels/{guild_id}/batch", json=entries)
+        if status == 200 and isinstance(data, list):
+            return data
+        return None
+
+    async def get_level_profile(
+        self, guild_id: str, discord_id: str
+    ) -> Optional[Dict[str, Any]]:
+        status, data = await self._request("GET", f"/levels/{guild_id}/{discord_id}")
+        return data if status == 200 and isinstance(data, dict) else None
+
+    async def get_level_leaderboard(
+        self, guild_id: str, page: int = 1, limit: int = 10
+    ) -> Optional[Dict[str, Any]]:
+        status, data = await self._request(
+            "GET", f"/levels/{guild_id}/top?page={page}&limit={limit}"
+        )
+        return data if status == 200 and isinstance(data, dict) else None
+
+    async def set_user_xp(
+        self, guild_id: str, discord_id: str, total_xp: int, level: int
+    ) -> bool:
+        payload = {"totalXp": total_xp, "level": level}
+        status, _ = await self._request(
+            "PUT", f"/levels/{guild_id}/{discord_id}", json=payload
+        )
+        return status == 200
+
+    async def import_levels_batch(
+        self, guild_id: str, mode: str, items: List[Dict[str, Any]]
+    ) -> Optional[int]:
+        payload = {"mode": mode, "items": items}
+        status, data = await self._request("POST", f"/levels/{guild_id}/import", json=payload)
+        if status == 200 and isinstance(data, dict):
+            return int(data.get("imported", len(items)))
+        return None
+
+    # --- РОЛИ ПО КНОПКАМ ---
 
     async def get_roles(self, guild_id: str, *, fresh: bool = False) -> List[Dict[str, Any]]:
         now = time.time()

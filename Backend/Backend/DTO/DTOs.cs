@@ -99,8 +99,72 @@ public record GuildConfigDto(
     WelcomeConfigDto Welcome,
     VoiceConfigDto Voice,
     AiConfigDto Ai,
-    StatsConfigDto Stats);
+    StatsConfigDto Stats,
+    LevelsConfigDto Levels);
+public record UpdateLevelsConfigRequest(
+    bool? Enabled = false,
+    int? XpMin = 15,
+    int? XpMax = 25,
+    int? CooldownSeconds = 60,
+    int? VoiceXpPerMinute = 5,
+    string? AnnounceChannelId = null,
+    List<string>? IgnoredChannelIds = null,
+    Dictionary<string, string>? RoleRewards = null);
 
+public record LevelsConfigDto(
+    bool Enabled,
+    int XpMin,
+    int XpMax,
+    int CooldownSeconds,
+    int VoiceXpPerMinute,
+    string? AnnounceChannelId,
+    List<string> IgnoredChannelIds,
+    Dictionary<string, string> RoleRewards);
+
+public record XpBatchItemRequest(
+    string DiscordId,
+    int AddXp = 0,
+    int AddMessages = 0,
+    int AddVoiceMinutes = 0);
+
+public record XpBatchItemResult(
+    string DiscordId,
+    int OldLevel,
+    int NewLevel,
+    long TotalXp);
+
+public record UserLevelDto(
+    string DiscordId,
+    long TotalXp,
+    int Level,
+    int Messages,
+    int VoiceMinutes,
+    int Rank);
+
+public record LeaderboardItemDto(
+    string DiscordId,
+    long TotalXp,
+    int Level,
+    int Messages,
+    int VoiceMinutes);
+
+public record LeaderboardResponseDto(
+    int Page,
+    int TotalPages,
+    int TotalUsers,
+    List<LeaderboardItemDto> Items);
+
+public record SetUserXpRequest(long TotalXp, int Level);
+
+public record ImportLevelItemRequest(
+    string DiscordId,
+    long TotalXp,
+    int Level,
+    int VoiceMinutes = 0);
+
+public record ImportLevelsRequest(
+    string Mode,
+    List<ImportLevelItemRequest> Items);
 
 public record ReactionRoleRequest(string GuildId, string Category, string Emoji, string RoleId, string Name);
 

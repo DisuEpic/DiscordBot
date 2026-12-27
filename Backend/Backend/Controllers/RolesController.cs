@@ -45,8 +45,8 @@ public class RolesController : ControllerBase
     {
         if (!Snowflake.IsValid(request.GuildId) || !Snowflake.IsValid(request.RoleId))
             return BadRequest(new { message = "Некорректный GuildId или RoleId." });
-        if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.Emoji))
-            return BadRequest(new { message = "Name и Emoji не могут быть пустыми." });
+        if (string.IsNullOrWhiteSpace(request.Name))
+            return BadRequest(new { message = "Name не может быть пустым." });
 
         var category = string.IsNullOrWhiteSpace(request.Category) ? "Общие" : TrimToMax(request.Category, 64);
         var emoji = TrimToMax(request.Emoji, 64);
