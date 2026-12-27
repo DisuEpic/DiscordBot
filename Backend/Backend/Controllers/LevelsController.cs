@@ -142,13 +142,15 @@ public class LevelsController : ControllerBase
     public async Task<IActionResult> GetLeaderboard(
         string guildId,
         [FromQuery] int page = 1,
-        [FromQuery] int limit = 10)
+        [FromQuery] int limit = 10,
+        [FromQuery] string sort = "xp")
     {
         if (!Snowflake.IsValid(guildId))
             return BadRequest(new { message = "Некорректный GuildId." });
 
         page = Math.Max(1, page);
         limit = Math.Clamp(limit, 1, 25);
+        var byVoice = string.Equals(sort, "voice", StringComparison.OrdinalIgnoreCase);
 
         var query = _context.UserLevels
             .AsNoTracking()
@@ -159,9 +161,11 @@ public class LevelsController : ControllerBase
         if (page > totalPages)
             page = totalPages;
 
-        var items = await query
-            .OrderByDescending(u => u.TotalXp)
-            .ThenBy(u => u.DiscordId)
+        var ordered = byVoice
+            ? query.OrderByDescending(u => u.VoiceMinutes).ThenByDescending(u => u.TotalXp).ThenBy(u => u.DiscordId)
+            : query.OrderByDescending(u => u.TotalXp).ThenBy(u => u.DiscordId);
+
+        var items = await ordered
             .Skip((page - 1) * limit)
             .Take(limit)
             .Select(u => new LeaderboardItemDto(u.DiscordId, u.TotalXp, u.Level, u.Messages, u.VoiceMinutes))
@@ -169,7 +173,6 @@ public class LevelsController : ControllerBase
 
         return Ok(new LeaderboardResponseDto(page, totalPages, totalUsers, items));
     }
-
     [HttpPut("{guildId}/{discordId}")]
     public async Task<IActionResult> SetUserXp(
         string guildId,
