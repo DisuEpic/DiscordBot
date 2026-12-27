@@ -19,9 +19,13 @@ MAX_LOG_BUFFER_PER_GUILD = 100
 MAX_WEBHOOK_CACHE_ENTRIES = 1000
 _WEBHOOK_CACHE_TTL = 600.0
 
+_USER_CACHE_TTL = 3600.0
+_MAX_USER_CACHE = 5000
+
 _log_buffers: Dict[int, deque] = {}
 _log_flush_tasks: Dict[int, asyncio.Task] = {}
 _webhook_cache: Dict[int, Tuple[float, Optional[disnake.Webhook]]] = {}
+_resolved_user_cache: Dict[int, Tuple[float, str]] = {}
 
 
 def format_ru_time(dt: datetime.datetime) -> str:
@@ -39,6 +43,18 @@ def format_ru_time(dt: datetime.datetime) -> str:
     return f"{dt.strftime('%d.%m.%Y')}, в {time_str}"
 
 
+def format_voice_time(minutes: int) -> str:
+    """Форматирует минуты в компактную строку: 45 м. / 3 ч. 15 м. / 2 д. 5 ч."""
+    minutes = max(0, int(minutes))
+    if minutes < 60:
+        return f"{minutes} м."
+    hours, mins = divmod(minutes, 60)
+    if hours < 24:
+        return f"{hours} ч. {mins} м." if mins else f"{hours} ч."
+    days, rem_hours = divmod(hours, 24)
+    return f"{days} д. {rem_hours} ч." if rem_hours else f"{days} д."
+
+
 def format_user(user: Optional[disnake.abc.User]) -> str:
     """Форматирует пользователя как @Упоминание ( Имя / ID )."""
     if not user:
@@ -47,6 +63,48 @@ def format_user(user: Optional[disnake.abc.User]) -> str:
     raw_name = f"{user.name}#{discriminator}" if discriminator and discriminator != "0" else user.name
     safe_name = disnake.utils.escape_markdown(raw_name)
     return f"{user.mention} ( {safe_name} / `{user.id}` )"
+
+
+async def resolve_member_label(
+    bot: disnake.Client,
+    guild: Optional[disnake.Guild],
+    user_id: int | str | None,
+    mark_left: bool = True,
+) -> str:
+    """Возвращает @упоминание, если участник на сервере, иначе кэшированный ник (вышел)."""
+    uid_str = str(user_id or "").strip()
+    if not uid_str.isdecimal():
+        return "Неизвестно"
+    uid = int(uid_str)
+
+    if guild:
+        member = guild.get_member(uid)
+        if member:
+            return member.mention
+
+    now = time.monotonic()
+    cached = _resolved_user_cache.get(uid)
+    if cached and (now - cached[0]) < _USER_CACHE_TTL:
+        name = cached[1]
+        return f"**{name}** *(вышел)*" if (mark_left and guild) else f"**{name}**"
+
+    user = bot.get_user(uid)
+    if user is None:
+        try:
+            user = await bot.fetch_user(uid)
+        except disnake.HTTPException:
+            return f"`{uid_str}` *(вышел)*" if (mark_left and guild) else f"`{uid_str}`"
+
+    safe_name = disnake.utils.escape_markdown(user.display_name or user.name)
+    if len(_resolved_user_cache) >= _MAX_USER_CACHE:
+        expired = [k for k, (ts, _) in _resolved_user_cache.items() if (now - ts) >= _USER_CACHE_TTL]
+        for k in expired:
+            _resolved_user_cache.pop(k, None)
+        if len(_resolved_user_cache) >= _MAX_USER_CACHE:
+            _resolved_user_cache.clear()
+    _resolved_user_cache[uid] = (now, safe_name)
+
+    return f"**{safe_name}** *(вышел)*" if (mark_left and guild) else f"**{safe_name}**"
 
 
 def build_log_embed(

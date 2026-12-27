@@ -694,6 +694,7 @@ class Utility(commands.Cog):
             title=f"Предпросмотр: {sample_title}",
             description=sample_description,
             color=TACTICAL_GREEN,
+            timestamp=disnake.utils.utcnow(),
         )
         preview.set_thumbnail(url=inter.author.display_avatar.url)
         preview.set_footer(text=UNIFIED_FOOTER)

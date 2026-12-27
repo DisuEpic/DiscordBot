@@ -19,7 +19,13 @@ from config import (
     UNIFIED_FOOTER,
     YOUNG_ACCOUNT_DAYS,
 )
-from utils import build_log_embed, format_user, send_log, send_welcome_card
+from utils import (
+    build_log_embed,
+    format_user,
+    resolve_member_label,
+    send_log,
+    send_welcome_card,
+)
 
 AUDIT_DELETE_FETCH_COOLDOWN = 2.5
 AUDIT_ROLE_FETCH_COOLDOWN = 1.5
@@ -382,7 +388,6 @@ class Audit(commands.Cog):
         if not edited_ts or "content" not in data:
             return
 
-        # Отсекаем старые сообщения, у которых MESSAGE_UPDATE прилетел из-за пина, ветки или обновления embed-превью
         try:
             edited_dt = datetime.datetime.fromisoformat(edited_ts.replace("Z", "+00:00"))
             if edited_dt.tzinfo is None:
@@ -392,7 +397,6 @@ class Audit(commands.Cog):
         except (ValueError, TypeError):
             return
 
-        # Защита от повторного события с тем же edited_timestamp (например, авто-подгрузка превью ссылки)
         now_mono = time.monotonic()
         prev = self._recent_raw_edits.get(payload.message_id)
         if prev and prev[0] == edited_ts and (now_mono - prev[1]) < 60.0:
@@ -414,6 +418,11 @@ class Audit(commands.Cog):
 
         author_id = author_data.get("id")
         member = guild.get_member(int(author_id)) if author_id and str(author_id).isdigit() else None
+        author_text = (
+            format_user(member)
+            if member
+            else await resolve_member_label(self.bot, guild, author_id)
+        )
         jump_url = f"https://discord.com/channels/{payload.guild_id}/{payload.channel_id}/{payload.message_id}"
 
         embed = build_log_embed(
@@ -425,7 +434,7 @@ class Audit(commands.Cog):
         embed.add_field(
             name="Информация",
             value=(
-                f"**Автор:** <@{author_id or 0}>\n"
+                f"**Автор:** {author_text}\n"
                 f"**Канал:** <#{payload.channel_id}> ([Перейти]({jump_url}))\n"
                 f"**ID сообщения:** `{payload.message_id}`"
             ),

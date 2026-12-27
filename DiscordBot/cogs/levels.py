@@ -10,7 +10,13 @@ from disnake.ext import commands, tasks
 from api import api
 from cogs.audit import is_safe_to_restore_role
 from config import ACCENT_GOLD, BRAND_COLOR, GUILD_ONLY, TACTICAL_GREEN, UNIFIED_FOOTER, log
-from utils import build_log_embed, format_user, send_log
+from utils import (
+    build_log_embed,
+    format_user,
+    format_voice_time,
+    resolve_member_label,
+    send_log,
+)
 
 MAX_PENDING_ENTRIES = 10000
 MAX_COOLDOWN_ENTRIES = 20000
@@ -159,8 +165,9 @@ def _extract_import_entries(data: Any, preserve_level: bool) -> List[Dict[str, A
 
 
 class LeaderboardView(disnake.ui.View):
-    def __init__(self, guild: disnake.Guild, initial_data: Dict[str, Any]):
+    def __init__(self, bot: commands.Bot, guild: disnake.Guild, initial_data: Dict[str, Any]):
         super().__init__(timeout=180)
+        self.bot = bot
         self.guild = guild
         self.page = int(initial_data.get("page") or 1)
         self.total_pages = max(1, int(initial_data.get("totalPages") or 1))
@@ -170,7 +177,7 @@ class LeaderboardView(disnake.ui.View):
         self.prev_btn.disabled = self.page <= 1
         self.next_btn.disabled = self.page >= self.total_pages
 
-    def build_embed(self, data: Dict[str, Any]) -> disnake.Embed:
+    async def build_embed(self, data: Dict[str, Any]) -> disnake.Embed:
         self.page = int(data.get("page") or 1)
         self.total_pages = max(1, int(data.get("totalPages") or 1))
         self._sync_buttons()
@@ -184,10 +191,10 @@ class LeaderboardView(disnake.ui.View):
             uid = str(row.get("discordId", ""))
             lvl = int(row.get("level") or 0)
             total_xp = int(row.get("totalXp") or 0)
-            voice_min = int(row.get("voiceMinutes") or 0)
-            mention = f"<@{uid}>" if uid.isdecimal() else "Неизвестно"
+            voice_str = format_voice_time(int(row.get("voiceMinutes") or 0))
+            name_str = await resolve_member_label(self.bot, self.guild, uid)
             lines.append(
-                f"**{idx}.** {mention} — Ур. **{lvl}** • `{total_xp:,}` XP • войс: `{voice_min}` мин.".replace(",", " ")
+                f"**{idx}.** {name_str} — Ур. **{lvl}** • `{total_xp:,}` XP • `{voice_str}`".replace(",", " ")
             )
 
         embed = disnake.Embed(
@@ -207,7 +214,8 @@ class LeaderboardView(disnake.ui.View):
         if not data:
             await inter.followup.send("API временно недоступно.", ephemeral=True)
             return
-        await inter.edit_original_response(embed=self.build_embed(data), view=self)
+        embed = await self.build_embed(data)
+        await inter.edit_original_response(embed=embed, view=self)
 
     @disnake.ui.button(label="Назад", style=disnake.ButtonStyle.secondary)
     async def prev_btn(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
@@ -489,7 +497,7 @@ class Levels(commands.Cog):
             inline=False,
         )
         embed.add_field(name="Сообщений учтено", value=f"`{messages}`", inline=True)
-        embed.add_field(name="В голосовых каналах", value=f"`{voice_min}` мин.", inline=True)
+        embed.add_field(name="В голосовых каналах", value=f"`{format_voice_time(voice_min)}`", inline=True)
         embed.set_footer(text=UNIFIED_FOOTER)
         await inter.edit_original_response(embed=embed)
 
@@ -510,8 +518,9 @@ class Levels(commands.Cog):
             await inter.edit_original_response(content="API временно недоступно или рейтинг ещё пуст.")
             return
 
-        view = LeaderboardView(inter.guild, data)
-        await inter.edit_original_response(embed=view.build_embed(data), view=view)
+        view = LeaderboardView(self.bot, inter.guild, data)
+        embed = await view.build_embed(data)
+        await inter.edit_original_response(embed=embed, view=view)
 
     @levels_group.sub_command(
         name="настроить",
