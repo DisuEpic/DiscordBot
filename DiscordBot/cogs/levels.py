@@ -286,6 +286,7 @@ class Levels(commands.Cog):
         self._pending: Dict[Tuple[int, int], Dict[str, int]] = {}
         self._cooldowns: Dict[Tuple[int, int], float] = {}
         self._last_channel: Dict[Tuple[int, int], int] = {}
+        self._sync_tasks: Dict[int, asyncio.Task] = {}
 
         self.voice_xp_loop.start()
         self.flush_xp_loop.start()
@@ -293,6 +294,9 @@ class Levels(commands.Cog):
     def cog_unload(self):
         self.voice_xp_loop.cancel()
         self.flush_xp_loop.cancel()
+        for task in list(self._sync_tasks.values()):
+            task.cancel()
+        self._sync_tasks.clear()
 
     def _queue_xp(
         self,
@@ -468,6 +472,65 @@ class Levels(commands.Cog):
             return roles_to_add
         except disnake.HTTPException:
             return []
+
+    async def _sync_guild_rewards(self, guild: disnake.Guild, rewards: Dict[str, str]):
+        if not rewards:
+            return
+        bot_top_role = guild.me.top_role if guild.me else None
+        safe_rewards: List[Tuple[int, disnake.Role]] = []
+        for req_str, role_id_str in rewards.items():
+            if not (req_str.isdecimal() and role_id_str.isdecimal()):
+                continue
+            role = guild.get_role(int(role_id_str))
+            if role and is_safe_to_restore_role(role, bot_top_role):
+                safe_rewards.append((int(req_str), role))
+
+        if not safe_rewards:
+            return
+
+        page = 1
+        total_pages = 1
+        try:
+            while page <= total_pages:
+                data = await api.get_level_leaderboard(str(guild.id), page=page, limit=25, sort="xp")
+                if not data:
+                    break
+                total_pages = max(1, int(data.get("totalPages") or 1))
+                for row in data.get("items") or []:
+                    uid_str = str(row.get("discordId") or "")
+                    if not uid_str.isdecimal():
+                        continue
+                    member = guild.get_member(int(uid_str))
+                    if not member or member.bot:
+                        continue
+
+                    lvl = int(row.get("level") or 0)
+                    to_add = [
+                        role for req_lvl, role in safe_rewards
+                        if lvl >= req_lvl and role not in member.roles
+                    ]
+                    if to_add:
+                        try:
+                            await member.add_roles(*to_add, reason="Автосинхронизация наград за уровень")
+                            await asyncio.sleep(0.35)
+                        except disnake.HTTPException:
+                            pass
+                page += 1
+                await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            pass
+        finally:
+            self._sync_tasks.pop(guild.id, None)
+
+    def _schedule_reward_sync(self, guild: disnake.Guild, rewards: Dict[str, str]):
+        if not rewards:
+            return
+        old_task = self._sync_tasks.get(guild.id)
+        if old_task and not old_task.done():
+            old_task.cancel()
+        self._sync_tasks[guild.id] = asyncio.create_task(
+            self._sync_guild_rewards(guild, dict(rewards))
+        )
 
     async def _handle_level_up(
         self, guild: disnake.Guild, user_id: int, new_level: int, lvl_cfg: Dict[str, Any]
@@ -707,12 +770,14 @@ class Levels(commands.Cog):
                 )
                 return
             lvl["roleRewards"][lvl_key] = str(role.id)
-            msg = f"За достижение **{level}** уровня будет выдаваться роль {role.mention}."
+            msg = f"За достижение **{level}** уровня будет выдаваться роль {role.mention}. Синхронизация запущена."
 
         if not await api.update_levels_config(guild_id, lvl):
             await inter.edit_original_response(content="API не подтвердило сохранение.")
             return
         await inter.edit_original_response(content=msg, allowed_mentions=SAFE_MENTIONS)
+        if role is not None:
+            self._schedule_reward_sync(inter.guild, lvl["roleRewards"])
 
     @levels_group.sub_command(
         name="игнор",
@@ -788,6 +853,10 @@ class Levels(commands.Cog):
         if not await api.set_user_xp(guild_id, str(member.id), new_xp, new_lvl):
             await inter.edit_original_response(content="API не подтвердило изменение опыта.")
             return
+
+        cfg = await api.get_guild_config(guild_id) or {}
+        lvl_cfg = _normalize_levels_cfg(cfg.get("levels"))
+        await self._grant_reward_roles(inter.guild, member, new_lvl, lvl_cfg["roleRewards"])
 
         await inter.edit_original_response(
             content=f"Для {member.mention} установлено: **{new_lvl}** ур. (`{new_xp:,}` XP).".replace(",", " "),
@@ -867,8 +936,12 @@ class Levels(commands.Cog):
             await asyncio.sleep(0.1)
 
         await inter.edit_original_response(
-            content=f"Импорт завершён. Обработано записей: **{imported_total}** (режим: `{mode}`)."
+            content=f"Импорт завершён. Обработано записей: **{imported_total}** (режим: `{mode}`). Награды синхронизируются."
         )
+
+        cfg = await api.get_guild_config(str(inter.guild_id)) or {}
+        lvl_cfg = _normalize_levels_cfg(cfg.get("levels"))
+        self._schedule_reward_sync(inter.guild, lvl_cfg["roleRewards"])
 
         embed = build_log_embed(inter.guild, "Импорт опыта", TACTICAL_GREEN)
         embed.add_field(
