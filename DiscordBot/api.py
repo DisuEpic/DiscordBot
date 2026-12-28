@@ -324,6 +324,55 @@ class BackendClient:
             self._roles_cache_time.pop(guild_id, None)
             return True
         return False
+    
+    # --- СИСТЕМА ТИКЕТОВ ---
+    async def update_tickets_config(self, guild_id: str, payload: Dict[str, Any]) -> bool:
+        status, data = await self._request("PUT", f"/config/{guild_id}/tickets", json=payload)
+        if status == 200:
+            self._update_cache(guild_id, data)
+            return True
+        return False
+
+    async def reserve_ticket(self, guild_id: str, author_id: str) -> Tuple[Optional[int], Any]:
+        return await self._request(
+            "POST", f"/tickets/{guild_id}/reserve", json={"authorId": author_id}
+        )
+
+    async def create_ticket(
+        self,
+        guild_id: str,
+        ticket_number: int,
+        author_id: str,
+        channel_id: str,
+        topic: str,
+        subject: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        payload = {
+            "ticketNumber": ticket_number,
+            "authorId": author_id,
+            "channelId": channel_id,
+            "topic": topic,
+            "subject": subject,
+        }
+        status, data = await self._request("POST", f"/tickets/{guild_id}", json=payload)
+        return data if status == 200 and isinstance(data, dict) else None
+
+    async def get_ticket_by_channel(self, channel_id: str) -> Optional[Dict[str, Any]]:
+        status, data = await self._request("GET", f"/tickets/by-channel/{channel_id}")
+        return data if status == 200 and isinstance(data, dict) else None
+
+    async def claim_ticket(self, channel_id: str, staff_id: str) -> Tuple[Optional[int], Any]:
+        return await self._request(
+            "POST", f"/tickets/by-channel/{channel_id}/claim", json={"staffId": staff_id}
+        )
+
+    async def close_ticket(
+        self, channel_id: str, closed_by_id: str, resolution_note: Optional[str] = None
+    ) -> Tuple[Optional[int], Any]:
+        payload = {"closedById": closed_by_id, "resolutionNote": resolution_note}
+        return await self._request(
+            "POST", f"/tickets/by-channel/{channel_id}/close", json=payload
+        )
 
 
 api = BackendClient(API_BASE_URL, API_KEY)

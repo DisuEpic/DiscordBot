@@ -214,6 +214,38 @@ namespace DiscordBot_API.Migrations
                     b.ToTable("GuildStatsConfigs");
                 });
 
+            modelBuilder.Entity("DiscordBot_API.Models.GuildTicketsConfig", b =>
+                {
+                    b.Property<string>("GuildId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("CategoryId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LogChannelId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("MaxOpenPerUser")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("NextTicketNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SupportRoleId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("GuildId");
+
+                    b.ToTable("GuildTicketsConfigs");
+                });
+
             modelBuilder.Entity("DiscordBot_API.Models.GuildVoiceConfig", b =>
                 {
                     b.Property<string>("GuildId")
@@ -291,6 +323,75 @@ namespace DiscordBot_API.Migrations
                         .IsUnique();
 
                     b.ToTable("Reactions");
+                });
+
+            modelBuilder.Entity("DiscordBot_API.Models.Ticket", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AuthorId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ChannelId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ClaimedById")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ClosedById")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("GuildId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ResolutionNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Subject")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("TicketNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Topic")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChannelId")
+                        .IsUnique();
+
+                    b.HasIndex("GuildId", "TicketNumber")
+                        .IsUnique();
+
+                    b.HasIndex("GuildId", "AuthorId", "Status");
+
+                    b.ToTable("Tickets");
                 });
 
             modelBuilder.Entity("DiscordBot_API.Models.User", b =>
@@ -408,6 +509,16 @@ namespace DiscordBot_API.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("DiscordBot_API.Models.GuildTicketsConfig", b =>
+                {
+                    b.HasOne("DiscordBot_API.Models.GuildCoreConfig", null)
+                        .WithOne("Tickets")
+                        .HasForeignKey("DiscordBot_API.Models.GuildTicketsConfig", "GuildId")
+                        .HasPrincipalKey("DiscordBot_API.Models.GuildCoreConfig", "GuildId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("DiscordBot_API.Models.GuildVoiceConfig", b =>
                 {
                     b.HasOne("DiscordBot_API.Models.GuildCoreConfig", null)
@@ -437,6 +548,8 @@ namespace DiscordBot_API.Migrations
                     b.Navigation("Security");
 
                     b.Navigation("Stats");
+
+                    b.Navigation("Tickets");
 
                     b.Navigation("Voice");
 

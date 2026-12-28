@@ -27,6 +27,7 @@ public class GuildCoreConfig
     public GuildAiConfig? Ai { get; set; }
     public GuildStatsConfig? Stats { get; set; }
     public GuildLevelsConfig? Levels { get; set; }
+    public GuildTicketsConfig? Tickets { get; set; }
 }
 
 public class GuildSecurityConfig
@@ -118,4 +119,32 @@ public class UserLevel
     public int Messages { get; set; } = 0;
     public int VoiceMinutes { get; set; } = 0;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class GuildTicketsConfig
+{
+    public required string GuildId { get; set; }
+    public bool Enabled { get; set; } = false;
+    public string? CategoryId { get; set; }
+    public string? SupportRoleId { get; set; }
+    public string? LogChannelId { get; set; }
+    public int MaxOpenPerUser { get; set; } = 1;
+    public int NextTicketNumber { get; set; } = 1;
+}
+
+public class Ticket
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public required string GuildId { get; set; }
+    public int TicketNumber { get; set; }
+    public required string ChannelId { get; set; }
+    public required string AuthorId { get; set; }
+    public string Topic { get; set; } = "other";
+    public string? Subject { get; set; }
+    public string? ClaimedById { get; set; }
+    public string? ClosedById { get; set; }
+    public string? ResolutionNote { get; set; }
+    public string Status { get; set; } = "open";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? ClosedAt { get; set; }
 }

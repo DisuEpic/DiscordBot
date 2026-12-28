@@ -72,6 +72,9 @@ async def before_rotate_presence():
 @bot.event
 async def on_ready():
     # Регистрируем постоянные кнопки верификации, чтобы они работали после перезапуска
+    from cogs.tickets import TicketControlView, TicketPanelView
+    bot.add_view(TicketPanelView())
+    bot.add_view(TicketControlView())
     bot.add_view(VerifyView(use_captcha=False))
     bot.add_view(VerifyView(use_captcha=True))
     if not rotate_presence.is_running():

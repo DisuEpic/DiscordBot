@@ -81,6 +81,14 @@ public class ConfigController : ControllerBase
             c.Levels?.AnnounceChannelId,
             ReadIgnoredChannels(c.Levels?.IgnoredChannelIdsJson),
             ReadRoleRewards(c.Levels?.RoleRewardsJson)
+        ),
+        new TicketsConfigDto(
+            c.Tickets?.Enabled ?? false,
+            c.Tickets?.CategoryId,
+            c.Tickets?.SupportRoleId,
+            c.Tickets?.LogChannelId,
+            c.Tickets?.MaxOpenPerUser ?? 1,
+            c.Tickets?.NextTicketNumber ?? 1
         )
     );
 
@@ -91,7 +99,8 @@ public class ConfigController : ControllerBase
              .Include(c => c.Voice)
              .Include(c => c.Ai)
              .Include(c => c.Stats)
-             .Include(c => c.Levels);
+             .Include(c => c.Levels)
+             .Include(c => c.Tickets);
 
     private async Task<GuildCoreConfig> EnsureCoreConfigExistsAsync(string guildId)
     {
@@ -106,7 +115,7 @@ public class ConfigController : ControllerBase
             if (core.Ai == null) { core.Ai = new GuildAiConfig { GuildId = guildId }; changed = true; }
             if (core.Stats == null) { core.Stats = new GuildStatsConfig { GuildId = guildId }; changed = true; }
             if (core.Levels == null) { core.Levels = new GuildLevelsConfig { GuildId = guildId }; changed = true; }
-
+            if (core.Tickets == null) { core.Tickets = new GuildTicketsConfig { GuildId = guildId }; changed = true; }
             if (changed)
                 await _context.SaveChangesAsync();
 
@@ -121,7 +130,8 @@ public class ConfigController : ControllerBase
             Voice = new GuildVoiceConfig { GuildId = guildId },
             Ai = new GuildAiConfig { GuildId = guildId },
             Stats = new GuildStatsConfig { GuildId = guildId },
-            Levels = new GuildLevelsConfig { GuildId = guildId }
+            Levels = new GuildLevelsConfig { GuildId = guildId },
+            Tickets = new GuildTicketsConfig { GuildId = guildId }
         };
 
         _context.GuildCoreConfigs.Add(newCore);
@@ -444,6 +454,31 @@ public class ConfigController : ControllerBase
         await _context.SaveChangesAsync();
         return SaveCacheAndReturnOk(core);
     }
+    [HttpPut("{guildId}/tickets")]
+    public async Task<IActionResult> UpdateTickets(string guildId, [FromBody] UpdateTicketsConfigRequest request)
+    {
+        if (!Snowflake.IsValid(guildId))
+            return BadRequest(new { message = "Некорректный GuildId." });
+
+        if (!Snowflake.TryNormalizeOptional(request.CategoryId, out var categoryId) ||
+            !Snowflake.TryNormalizeOptional(request.SupportRoleId, out var supportRoleId) ||
+            !Snowflake.TryNormalizeOptional(request.LogChannelId, out var logChannelId))
+        {
+            return BadRequest(new { message = "Некорректный формат ID категории, роли поддержки или канала логов." });
+        }
+
+        var core = await EnsureCoreConfigExistsAsync(guildId);
+        var tickets = core.Tickets!;
+
+        tickets.Enabled = request.Enabled ?? false;
+        tickets.CategoryId = categoryId;
+        tickets.SupportRoleId = supportRoleId;
+        tickets.LogChannelId = logChannelId;
+        tickets.MaxOpenPerUser = Math.Clamp(request.MaxOpenPerUser ?? 1, 1, 5);
+
+        await _context.SaveChangesAsync();
+        return SaveCacheAndReturnOk(core);
+    }
     [HttpPost("{guildId}/reset")]
     public async Task<IActionResult> ResetConfig(string guildId)
     {
@@ -491,6 +526,11 @@ public class ConfigController : ControllerBase
         core.Levels.AnnounceChannelId = null;
         core.Levels.IgnoredChannelIdsJson = null;
         core.Levels.RoleRewardsJson = null;
+        core.Tickets!.Enabled = false;
+        core.Tickets.CategoryId = null;
+        core.Tickets.SupportRoleId = null;
+        core.Tickets.LogChannelId = null;
+        core.Tickets.MaxOpenPerUser = 1;
 
         await _context.SaveChangesAsync();
         return SaveCacheAndReturnOk(core);

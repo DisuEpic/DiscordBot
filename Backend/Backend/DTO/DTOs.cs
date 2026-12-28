@@ -100,7 +100,8 @@ public record GuildConfigDto(
     VoiceConfigDto Voice,
     AiConfigDto Ai,
     StatsConfigDto Stats,
-    LevelsConfigDto Levels);
+    LevelsConfigDto Levels,
+    TicketsConfigDto Tickets);
 public record UpdateLevelsConfigRequest(
     bool? Enabled = false,
     int? XpMin = 15,
@@ -161,6 +162,47 @@ public record ImportLevelItemRequest(
     long TotalXp,
     int Level,
     int VoiceMinutes = 0);
+public record UpdateTicketsConfigRequest(
+    bool? Enabled = false,
+    string? CategoryId = null,
+    string? SupportRoleId = null,
+    string? LogChannelId = null,
+    int? MaxOpenPerUser = 1);
+
+public record TicketsConfigDto(
+    bool Enabled,
+    string? CategoryId,
+    string? SupportRoleId,
+    string? LogChannelId,
+    int MaxOpenPerUser,
+    int NextTicketNumber);
+
+public record ReserveTicketRequest(string AuthorId);
+
+public record CreateTicketRequest(
+    int TicketNumber,
+    string AuthorId,
+    string ChannelId,
+    string Topic,
+    string? Subject = null);
+
+public record ClaimTicketRequest(string StaffId);
+
+public record CloseTicketRequest(string ClosedById, string? ResolutionNote = null);
+
+public record TicketDto(
+    int TicketNumber,
+    string GuildId,
+    string ChannelId,
+    string AuthorId,
+    string Topic,
+    string? Subject,
+    string? ClaimedById,
+    string? ClosedById,
+    string? ResolutionNote,
+    string Status,
+    DateTime CreatedAt,
+    DateTime? ClosedAt);
 
 public record ImportLevelsRequest(
     string Mode,

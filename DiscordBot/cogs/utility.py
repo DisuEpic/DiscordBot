@@ -93,6 +93,14 @@ class Utility(commands.Cog):
             ),
             inline=False,
         )
+        embed.add_field(
+            name="Тикеты (/тикеты)",
+            value=(
+                "• `/тикеты настроить`, `/тикеты панель отправить`\n"
+                "• `/тикеты добавить`, `/тикеты убрать`"
+            ),
+            inline=False,
+        )
         embed.set_footer(text=UNIFIED_FOOTER)
         await inter.response.send_message(embed=embed, ephemeral=True)
 

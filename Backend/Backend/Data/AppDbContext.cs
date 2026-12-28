@@ -18,6 +18,8 @@ public class AppDbContext : DbContext
     public DbSet<GuildStatsConfig> GuildStatsConfigs => Set<GuildStatsConfig>();
     public DbSet<GuildLevelsConfig> GuildLevelsConfigs => Set<GuildLevelsConfig>();
     public DbSet<UserLevel> UserLevels => Set<UserLevel>();
+    public DbSet<GuildTicketsConfig> GuildTicketsConfigs => Set<GuildTicketsConfig>();
+    public DbSet<Ticket> Tickets => Set<Ticket>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -79,6 +81,11 @@ public class AppDbContext : DbContext
                 .HasForeignKey<GuildLevelsConfig>(l => l.GuildId)
                 .HasPrincipalKey<GuildCoreConfig>(c => c.GuildId)
                 .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(c => c.Tickets)
+                .WithOne()
+                .HasForeignKey<GuildTicketsConfig>(t => t.GuildId)
+                .HasPrincipalKey<GuildCoreConfig>(c => c.GuildId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<GuildSecurityConfig>(e =>
@@ -137,6 +144,31 @@ public class AppDbContext : DbContext
             e.Property(u => u.DiscordId).HasMaxLength(32);
             e.HasIndex(u => new { u.GuildId, u.DiscordId }).IsUnique();
             e.HasIndex(u => new { u.GuildId, u.TotalXp });
+        });
+        modelBuilder.Entity<GuildTicketsConfig>(e =>
+        {
+            e.HasKey(t => t.GuildId);
+            e.Property(t => t.GuildId).HasMaxLength(32);
+            e.Property(t => t.CategoryId).HasMaxLength(32);
+            e.Property(t => t.SupportRoleId).HasMaxLength(32);
+            e.Property(t => t.LogChannelId).HasMaxLength(32);
+        });
+
+        modelBuilder.Entity<Ticket>(e =>
+        {
+            e.Property(t => t.GuildId).HasMaxLength(32);
+            e.Property(t => t.ChannelId).HasMaxLength(32);
+            e.Property(t => t.AuthorId).HasMaxLength(32);
+            e.Property(t => t.Topic).HasMaxLength(32);
+            e.Property(t => t.Subject).HasMaxLength(500);
+            e.Property(t => t.ClaimedById).HasMaxLength(32);
+            e.Property(t => t.ClosedById).HasMaxLength(32);
+            e.Property(t => t.ResolutionNote).HasMaxLength(1000);
+            e.Property(t => t.Status).HasMaxLength(16);
+
+            e.HasIndex(t => t.ChannelId).IsUnique();
+            e.HasIndex(t => new { t.GuildId, t.TicketNumber }).IsUnique();
+            e.HasIndex(t => new { t.GuildId, t.AuthorId, t.Status });
         });
     }
 }
