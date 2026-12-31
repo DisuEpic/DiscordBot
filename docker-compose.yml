@@ -1,14 +1,12 @@
 services:
   db:
     image: postgres:16-alpine
-    container_name: aigis_db
+    container_name: mirei_db
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
-    ports:
-      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -17,7 +15,7 @@ services:
       timeout: 5s
       retries: 5
     networks:
-      - aigis_net
+      - mirei_net
     logging:
       driver: "json-file"
       options:
@@ -28,7 +26,7 @@ services:
     build:
       context: ./Backend/Backend
       dockerfile: Dockerfile
-    container_name: aigis_backend
+    container_name: mirei_backend
     restart: unless-stopped
     depends_on:
       db:
@@ -42,7 +40,7 @@ services:
     ports:
       - "127.0.0.1:5298:5298"
     networks:
-      - aigis_net
+      - mirei_net
     logging:
       driver: "json-file"
       options:
@@ -53,19 +51,21 @@ services:
     build:
       context: ./DiscordBot
       dockerfile: Dockerfile
-    container_name: aigis_bot
+    container_name: mirei_bot
     restart: unless-stopped
     depends_on:
       - backend
     environment:
+      BOT_NAME: ${BOT_NAME:-Mirei}
       BOT_TOKEN: ${BOT_TOKEN}
       API_BASE_URL: ${API_BASE_URL:-http://backend:5298/api}
       API_KEY: ${API_KEY}
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
+      CREATOR_ID: ${CREATOR_ID:-}
+      TG_BACKUP_BOT_TOKEN: ${TG_BACKUP_BOT_TOKEN:-}
+      TG_ADMIN_CHAT_ID: ${TG_ADMIN_CHAT_ID:-}
     networks:
-      - aigis_net
+      - mirei_net
     logging:
       driver: "json-file"
       options:
@@ -76,5 +76,5 @@ volumes:
   postgres_data:
 
 networks:
-  aigis_net:
+  mirei_net:
     driver: bridge

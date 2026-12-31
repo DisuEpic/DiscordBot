@@ -5,7 +5,7 @@ import disnake
 from disnake.ext import commands, tasks
 
 from api import api
-from config import GUILD_ONLY, TACTICAL_GREEN, UNIFIED_FOOTER, log
+from config import BOT_NAME, GUILD_ONLY, TACTICAL_GREEN, UNIFIED_FOOTER, log
 
 
 STAT_LABELS = {
@@ -104,7 +104,7 @@ class Stats(commands.Cog):
 
             self.ignored_audit_ids.add(channel.id)
             try:
-                await channel.edit(name=name, reason="Обновление счётчиков Mirei")
+                await channel.edit(name=name, reason=f"Обновление счётчиков {BOT_NAME}")
                 updated += 1
                 await asyncio.sleep(1.0)
             except disnake.HTTPException:
@@ -225,7 +225,7 @@ class Stats(commands.Cog):
                     name=STAT_LABELS[style]["category"],
                     overwrites=overwrites,
                     position=0,
-                    reason=f"Настройка статистики Mirei ({inter.author})",
+                    reason=f"Настройка статистики {BOT_NAME} ({inter.author})",
                 )
                 self.ignored_audit_ids.add(target_category.id)
             except disnake.Forbidden:
@@ -280,7 +280,7 @@ class Stats(commands.Cog):
                         name=name,
                         category=target_category,
                         overwrites=overwrites,
-                        reason="Канал статистики сервера Mirei",
+                        reason=f"Канал статистики сервера {BOT_NAME}",
                     )
                     self.ignored_audit_ids.add(new_channel.id)
                     payload[field] = str(new_channel.id)

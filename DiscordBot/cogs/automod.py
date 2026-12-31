@@ -7,7 +7,7 @@ import disnake
 from disnake.ext import commands
 
 from api import api
-from config import GUILD_ONLY, log
+from config import BOT_NAME, GUILD_ONLY, log
 from utils import build_log_embed, format_user, send_log
 
 
@@ -22,8 +22,11 @@ SCOPE_LABELS = {
     "only": "Только в указанном канале",
 }
 INVITE_PATTERN = re.compile(
-    r"(?i)(^|[^a-z0-9_.-])(?:www\.)?"
-    r"(?:discord\.gg|discord(?:app)?\.com/invite)/[a-z0-9-]+"
+    r"(?i)(?:https?://)?(?:www\.)?(?:"
+    r"discord(?:\.gg|(?:app)?\.com/invite|\.me|\.io)/"
+    r"|dsc\.gg/|invite\.gg/|discord\.link/)"
+    r"[a-z0-9-_]+",
+    re.IGNORECASE,
 )
 CHANNEL_PATTERN = re.compile(r"<#([0-9]{17,20})>|([0-9]{17,20})")
 FLOOD_COUNT = 6
@@ -95,7 +98,7 @@ class AutoModeration(commands.Cog):
         self.checks = OrderedDict()
 
     @commands.slash_command(
-        contexts=GUILD_ONLY, name="автомод", description="Автомодерация Mirei"
+        contexts=GUILD_ONLY, name="автомод", description=f"Автомодерация {BOT_NAME}"
     )
     @commands.default_member_permissions(manage_guild=True)
     async def automod(self, inter: disnake.ApplicationCommandInteraction):
@@ -104,7 +107,7 @@ class AutoModeration(commands.Cog):
     @automod.sub_command(name="помощь", description="Фильтры, пороги и настройка каналов")
     async def help_command(self, inter: disnake.ApplicationCommandInteraction):
         await inter.response.send_message(
-            "**Фильтры Mirei**\n"
+            f"**Фильтры {BOT_NAME}**\n"
             "«Ссылки-приглашения Discord» — ссылки на приглашения.\n"
             f"«Антифлуд и повторы» — {FLOOD_COUNT}-е сообщение за "
             f"{FLOOD_WINDOW} секунд или {REPEAT_COUNT}-й одинаковый текст подряд "

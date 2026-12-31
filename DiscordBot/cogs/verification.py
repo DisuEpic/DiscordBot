@@ -9,6 +9,7 @@ from disnake.ext import commands, tasks
 from api import api
 from cogs.audit import is_safe_to_restore_role
 from config import (
+    BOT_NAME,
     CAPTCHA_ACCOUNT_DAYS,
     COMBAT_RED,
     GUILD_ONLY,
@@ -46,7 +47,7 @@ class CaptchaModal(disnake.ui.Modal):
             )
         ]
         super().__init__(
-            title="Проверка на робота (Mirei Captcha)", components=components
+            title=f"Проверка на робота ({BOT_NAME})", components=components
         )
 
     async def callback(self, inter: disnake.ModalInteraction):

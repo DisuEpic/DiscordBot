@@ -6,6 +6,7 @@ from disnake.ext import commands
 
 from api import api
 from config import (
+    BOT_NAME,
     BRAND_COLOR,
     GUILD_ONLY,
     TACTICAL_GREEN,
@@ -33,11 +34,11 @@ class Utility(commands.Cog):
 
     @info_group.sub_command(
         name="помощь",
-        description="Список возможностей и команд Mirei",
+        description=f"Список возможностей и команд {BOT_NAME}",
     )
     async def help_cmd(self, inter: disnake.ApplicationCommandInteraction):
         embed = disnake.Embed(
-            title="Справочный центр Mirei",
+            title=f"Справочный центр {BOT_NAME}",
             description="Все команды распределены по категориям:",
             color=BRAND_COLOR,
         )
@@ -56,12 +57,37 @@ class Utility(commands.Cog):
             inline=False,
         )
         embed.add_field(
-            name="ИИ-ассистент (/ии)",
+            name="Опыт и уровни (/уровни)",
             value=(
-                "• Упомяни Mirei или ответь на её сообщение (поддерживаются картинки)\n"
-                "• `/ии панель` — интерактивная панель управления\n"
-                "• `/ии настроить` — выбор провайдера, шанса автоответа и статуса\n"
-                "• `/ии сброс_памяти` — очистить память диалога в канале"
+                "• `/уровни ранг`, `/уровни топ` — уровень, прогресс и таблица лидеров\n"
+                "• `/уровни настроить`, `/уровни награда`, `/уровни игнор`\n"
+                "• `/уровни изменить`, `/уровни импорт_файл`"
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="Тикеты (/тикеты)",
+            value=(
+                "• `/тикеты настроить`, `/тикеты панель отправить`\n"
+                "• `/тикеты добавить`, `/тикеты убрать`"
+            ),
+            inline=False,
+        )
+        if self.bot.get_cog("Music"):
+            embed.add_field(
+                name="Музыка (/музыка)",
+                value=(
+                    "• `/музыка играть`, `/музыка пауза`, `/музыка продолжить`\n"
+                    "• `/музыка пропустить`, `/музыка стоп`, `/музыка громкость`\n"
+                    "• `/музыка сейчас`, `/музыка очередь`"
+                ),
+                inline=False,
+            )
+        embed.add_field(
+            name="ИИ-чат (/ии)",
+            value=(
+                f"• Упомяни {BOT_NAME} или ответь на её сообщение (понимает картинки)\n"
+                "• `/ии панель`, `/ии настроить`, `/ии сброс_памяти`"
             ),
             inline=False,
         )
@@ -75,29 +101,12 @@ class Utility(commands.Cog):
             inline=False,
         )
         embed.add_field(
-            name="Верификация и настройки (/верификация, /настройки)",
+            name="Верификация, настройки, роли и статистика",
             value=(
-                "• `/верификация панель отправить`, `/верификация панель обновить`, `/верификация снять`\n"
-                "• `/настройки показать`, `/настройки настроить`, `/настройки приветствие`\n"
-                "• `/настройки профиль_бд`, `/настройки проверить_вход`"
-            ),
-            inline=False,
-        )
-        embed.add_field(
-            name="Роли, статистика и войсы (/роли, /статистика)",
-            value=(
-                "• Войди в канал-генератор, чтобы создать временную голосовую комнату\n"
-                "• `/роли добавить`, `/роли удалить`, `/роли очистить_категорию`, `/роли выдать`, `/роли снять`\n"
-                "• `/роли панель отправить`, `/роли панель отправить_все`, `/роли панель обновить`\n"
-                "• `/статистика настроить`, `/статистика обновить`, `/статистика переключить`, `/статистика отключить`"
-            ),
-            inline=False,
-        )
-        embed.add_field(
-            name="Тикеты (/тикеты)",
-            value=(
-                "• `/тикеты настроить`, `/тикеты панель отправить`\n"
-                "• `/тикеты добавить`, `/тикеты убрать`"
+                "• `/верификация панель отправить | обновить`, `/верификация снять`\n"
+                "• `/настройки показать | настроить | приветствие | профиль_бд | проверить_вход`\n"
+                "• `/роли добавить | удалить | очистить_категорию | выдать | снять | панель ...`\n"
+                "• `/статистика настроить | обновить | переключить | отключить`"
             ),
             inline=False,
         )
@@ -254,7 +263,7 @@ class Utility(commands.Cog):
         backend_status = "В норме" if backend_ok else "Сбой связи"
         discord_ms = round(self.bot.latency * 1000)
 
-        embed = disnake.Embed(title="Диагностика Mirei", color=BRAND_COLOR)
+        embed = disnake.Embed(title=f"Диагностика {BOT_NAME}", color=BRAND_COLOR)
         embed.add_field(name="Шлюз Discord", value=f"`{discord_ms} мс`", inline=True)
         embed.add_field(
             name="API и база данных",
@@ -271,7 +280,7 @@ class Utility(commands.Cog):
     @commands.slash_command(
         contexts=GUILD_ONLY,
         name="настройки",
-        description="Настройки Mirei",
+        description=f"Настройки {BOT_NAME}",
     )
     @commands.default_member_permissions(administrator=True)
     @commands.has_guild_permissions(administrator=True)
@@ -516,21 +525,12 @@ class Utility(commands.Cog):
             ),
             inline=False,
         )
-        embed.add_field(
-            name="Опыт и уровни (/уровни)",
-            value=(
-                "• `/уровни ранг`, `/уровни топ` — уровень, прогресс и таблица лидеров\n"
-                "• `/уровни настроить`, `/уровни награда`, `/уровни игнор`\n"
-                "• `/уровни изменить`, `/уровни импорт_файл`"
-            ),
-            inline=False,
-        )
         embed.set_footer(text=UNIFIED_FOOTER)
         await inter.edit_original_response(embed=embed)
 
     @settings_group.sub_command(
         name="показать",
-        description="Посмотреть и изменить настройки Mirei",
+        description=f"Посмотреть и изменить настройки {BOT_NAME}",
     )
     async def settings(self, inter: disnake.ApplicationCommandInteraction):
         await inter.response.defer(ephemeral=True)
@@ -582,8 +582,7 @@ class Utility(commands.Cog):
         )
         auto_reply_chance = int(ai.get("autoReplyChance") or 0)
         ai_status = (
-            f"Включён • Провайдер: `{ai.get('provider') or 'auto'}` "
-            f"• Автоответы: `{auto_reply_chance}%`"
+            f"Включён • Gemini • Автоответы: `{auto_reply_chance}%`"
             if ai.get("enabled", True)
             else "Отключён"
         )
@@ -602,7 +601,7 @@ class Utility(commands.Cog):
         )
 
         embed = disnake.Embed(
-            title="Центр управления Mirei",
+            title=f"Центр управления {BOT_NAME}",
             description=f"Настройки сервера **{guild.name}**.",
             color=BRAND_COLOR,
         )
@@ -637,12 +636,12 @@ class Utility(commands.Cog):
         title: Optional[str] = commands.Param(
             name="заголовок",
             default=None,
-            description="Заголовок (доступно: {user}, {server})",
+            description="Заголовок (доступно: {user}, {id}, {server})",
         ),
         description: Optional[str] = commands.Param(
             name="описание",
             default=None,
-            description="Текст описания (доступно: {user}, {server})",
+            description="Текст описания (доступно: {user}, {id}, {server})",
         ),
         reset_to_default: bool = commands.Param(
             name="сбросить",
@@ -691,21 +690,28 @@ class Utility(commands.Cog):
         sample_title = (
             (welcome.get("title") or DEFAULT_WELCOME_TITLE)
             .replace("{user}", inter.author.display_name)
+            .replace("{name}", inter.author.display_name)
+            .replace("{mention}", inter.author.mention)
+            .replace("{id}", str(inter.author.id))
+            .replace("{user_id}", str(inter.author.id))
             .replace("{server}", inter.guild.name)
         )
         sample_description = (
             (welcome.get("description") or DEFAULT_WELCOME_DESC)
             .replace("{user}", inter.author.mention)
+            .replace("{name}", inter.author.display_name)
+            .replace("{mention}", inter.author.mention)
+            .replace("{id}", str(inter.author.id))
+            .replace("{user_id}", str(inter.author.id))
             .replace("{server}", inter.guild.name)
         )
         preview = disnake.Embed(
             title=f"Предпросмотр: {sample_title}",
             description=sample_description,
             color=TACTICAL_GREEN,
-            timestamp=disnake.utils.utcnow(),
         )
         preview.set_thumbnail(url=inter.author.display_avatar.url)
-        preview.set_footer(text=UNIFIED_FOOTER)
+        preview.set_footer(text=f"{UNIFIED_FOOTER} • ID: {inter.author.id}")
         await inter.edit_original_response(
             content="Шаблон приветствия сохранён. Предпросмотр:",
             embed=preview,

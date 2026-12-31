@@ -111,7 +111,7 @@
           ]
         },
         {
-          "DockedHeight": 72,
+          "DockedHeight": 29,
           "SelectedChildIndex": 1,
           "Children": [
             {
@@ -126,7 +126,7 @@
               "RelativeDocumentMoniker": "Backend\\Controllers\\TicketsController.cs",
               "ToolTip": "C:\\Users\\theep\\OneDrive\\\u0420\u0430\u0431\u043E\u0447\u0438\u0439 \u0441\u0442\u043E\u043B\\Aigis-project\\Backend\\Backend\\Controllers\\TicketsController.cs",
               "RelativeToolTip": "Backend\\Controllers\\TicketsController.cs",
-              "ViewState": "AgIAAAAAAAAAAAAAAAAAAKcAAAABAAAAAAAAAA==",
+              "ViewState": "AgIAAJcAAAAAAAAAAAAwwKcAAAABAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
               "WhenOpened": "2026-12-28T19:16:14.685Z",
               "EditorCaption": "",
@@ -365,7 +365,7 @@
           ]
         },
         {
-          "DockedHeight": 2,
+          "DockedHeight": 45,
           "SelectedChildIndex": -1,
           "Children": [
             {

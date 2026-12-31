@@ -6,7 +6,7 @@ import disnake
 from disnake.ext import commands
 
 from api import api
-from config import ACCENT_GOLD, BRAND_COLOR, COMBAT_RED, GUILD_ONLY, TACTICAL_GREEN, UNIFIED_FOOTER, log
+from config import ACCENT_GOLD, BRAND_COLOR, GUILD_ONLY, TACTICAL_GREEN, UNIFIED_FOOTER, log
 from utils import build_log_embed, format_user, resolve_member_label, send_log
 
 TOPIC_LABELS: Dict[str, str] = {
@@ -342,10 +342,8 @@ class Tickets(commands.Cog):
             await inter.edit_original_response(content=err_msg)
             return
 
-        # 1. Собираем транскрипт до удаления канала
         transcript_file = await self._build_transcript(channel, closed_data)
 
-        # 2. Логируем в канал логов тикетов (или общий канал логов сервера)
         cfg = await api.get_guild_config(guild_id) or {}
         t_cfg = _normalize_tickets_cfg(cfg.get("tickets"))
         target_log_id = t_cfg.get("logChannelId") or cfg.get("logChannelId")
@@ -387,7 +385,6 @@ class Tickets(commands.Cog):
         if not sent_to_ticket_log:
             await send_log(guild, log_embed)
 
-        # 3. Уведомляем автора в ЛС о решении вопроса
         if author_id and str(author_id).isdecimal():
             author_user = self.bot.get_user(int(author_id))
             if author_user is None:
@@ -436,6 +433,12 @@ class Tickets(commands.Cog):
             topic_key = "other"
 
         await inter.response.send_modal(CreateTicketModal(self, topic_key))
+
+        if inter.message:
+            try:
+                await inter.message.edit(view=TicketPanelView())
+            except disnake.HTTPException:
+                pass
 
     @commands.Cog.listener("on_button_click")
     async def on_ticket_button(self, inter: disnake.MessageInteraction):
@@ -496,9 +499,6 @@ class Tickets(commands.Cog):
                 return
             await inter.response.send_modal(CloseTicketModal(self, inter.channel, ticket))
 
-    # ------------------------------------------------------------------
-    # Команды категории /тикеты
-    # ------------------------------------------------------------------
     @commands.slash_command(
         contexts=GUILD_ONLY,
         name="тикеты",

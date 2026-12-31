@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional
 import disnake
 
 from api import api
-from config import BRAND_COLOR, UNIFIED_FOOTER
+from config import BOT_NAME, BRAND_COLOR, UNIFIED_FOOTER
 from utils import add_chunked_role_fields, parse_emoji
 
 
@@ -65,7 +65,7 @@ class ConfirmResetView(disnake.ui.View):
         await inter.response.defer()
         if await api.reset_guild_config(str(inter.guild_id)):
             await inter.edit_original_response(
-                content="Настройки Mirei, управляемые этой панелью, сброшены.",
+                content=f"Настройки {BOT_NAME}, управляемые этой панелью, сброшены.",
                 embed=None,
                 view=None,
             )
@@ -231,7 +231,7 @@ class SettingsDashboardView(disnake.ui.View):
 
         await inter.response.edit_message(
             content=(
-                "Сбросить настройки Mirei, управляемые этой панелью? "
+                f"Сбросить настройки {BOT_NAME}, управляемые этой панелью? "
                 "Фильтры автомодерации управляются через `/автомод`."
             ),
             view=ConfirmResetView(self.author_id),

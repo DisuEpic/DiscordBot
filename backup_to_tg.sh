@@ -12,12 +12,12 @@ FILENAME="aigis_db_$DATE.sql.gz"
 FILEPATH="$BACKUP_DIR/$FILENAME"
 
 
-docker exec -t aigis_db pg_dumpall -c -U "${POSTGRES_USER:-postgres}" | gzip > "$FILEPATH"
+docker exec -t mirei_db pg_dumpall -c -U "${POSTGRES_USER:-postgres}" | gzip > "$FILEPATH"
 
 
 if [ -s "$FILEPATH" ]; then
 
-    COMMENT="📦 Автобэкап базы данных успешно создан! $DATE"
+    COMMENT="Автобэкап базы данных успешно создан! $DATE"
     
     curl -F chat_id="$TG_ADMIN_CHAT_ID" \
          -F document=@"$FILEPATH" \
