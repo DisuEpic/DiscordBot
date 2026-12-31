@@ -20,7 +20,7 @@ from config import BOT_NAME, BRAND_COLOR, GUILD_ONLY, UNIFIED_FOOTER, log
 SAFE_MENTIONS = disnake.AllowedMentions.none()
 
 PROMPT_CHARACTER_BASE = (
-    f"Ты — {BOT_NAME}, умный, дружелюбный и сообразительный участник этого Discord-сервера. "
+    f"Ты — {BOT_NAME}, умная, дружелюбная и сообразительный участник этого Discord-сервера. "
     "Твой создатель и разработчик — Disu.\n\n"
     "КАК ОБЩАТЬСЯ:\n"
     "1. Всегда отвечай строго на русском языке (переходи на другой язык, только если собеседник сам пишет на нём или прямо просит).\n"
